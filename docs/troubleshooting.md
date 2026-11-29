@@ -30,7 +30,7 @@ Run `docker compose logs crunch-mcp`. The last line names the problem, for examp
 | `… must not contain a user name or password` | Remove the `user:password@` part from the URL. |
 | `MCP_HTTP_PORT must be a positive integer, got "…"` | Fix the value. The same applies to `CRUNCH_TIMEOUT_MS`. |
 | `could not read CRUNCH_CLIENT_SECRET_FILE (…)` | The secret file isn't mounted where the variable points. |
-| `the token file /data/tokens.json is not valid JSON; delete it and log in again` | The file was damaged or edited by hand. Delete it and [log in](getting-started.md#3-log-in-to-crunch) again. |
+| `the token file /data/tokens.json is not valid JSON; delete it and log in again` | The file was damaged or edited by hand. Delete it and [log in](getting-started.md#b2-log-in-to-crunch) again. |
 | `could not read the token file …: permission denied` | The container's user (UID `65532`) can't read `/data`. With a bind mount, `chown 65532:65532` the directory. |
 
 ## The client can't connect to the server
@@ -106,7 +106,7 @@ Without `offline_access`, the login only lasts about an hour. Unset `CRUNCH_SCOP
 
 The server has no tokens. Either nobody has logged in, or the token file isn't where the server looks:
 
-- Log in as in [Getting started](getting-started.md#3-log-in-to-crunch).
+- Log in as in [Getting started](getting-started.md#2-install-and-connect).
 - **You logged in, but the server still says this.** The login was saved somewhere the server doesn't look. Check that `login` ran with the same `CRUNCH_TOKEN_FILE` and, in Docker, the same volume (`docker compose run` uses the Compose volume, but a plain `docker run` needs `-v` with the same volume name).
 - **It forgets the login after every restart.** The token file isn't on a persistent volume. Check that `compose.yaml` mounts a volume at `/data`, and for stdio, that you pass `-v crunch-data:/data` with the same volume name you logged in with.
 

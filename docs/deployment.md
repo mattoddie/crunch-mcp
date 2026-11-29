@@ -183,7 +183,7 @@ The server only needs outbound HTTPS to `public-api.crunch.co.uk` and `oauth.cru
 
 ## Running without Docker
 
-Docker is the easiest way to run crunch-mcp as a service, but the server is a single static binary with no dependencies.
+Docker suits a long-running service shared by several clients. For a single machine, Homebrew or a release binary is simpler: the server is a single static binary with no dependencies.
 
 ### With Homebrew
 
