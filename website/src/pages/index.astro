@@ -21,7 +21,7 @@ const balancePaid = gbp(balances.at(-1)! + paidIn);
 const gridLines = [15000, 20000, 25000].map((v) => ({ y: py(v), label: `£${v / 1000}k` }));
 const dayTicks = [0, 7, 15].map((i) => ({ x: px(i), label: `${i + 1} Oct` }));
 
-const title = "crunch-mcp: talk to your Crunch books";
+const title = "crunch-mcp: Crunch Accounting MCP server for Claude";
 
 const toolsetIcons: Record<string, string> = {
   account: "🏢",

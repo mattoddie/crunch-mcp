@@ -10,7 +10,7 @@ export const NAME = "crunch-mcp";
 export const GITHUB = `https://github.com/mattoddie/${NAME}`;
 // The landing page's meta description, and the summary at the top of /llms.txt.
 export const DESCRIPTION =
-  "An open-source MCP server for Crunch Accounting. Ask Claude and other AI assistants about your expenses, invoices, clients and bank accounts, and let them record receipts and raise invoices when you allow it. Runs from Homebrew, in Docker or in Claude Desktop.";
+  "Open-source Crunch Accounting MCP server: ask Claude and other AI assistants about your expenses, invoices and clients, and record receipts when you allow it.";
 
 // The sidebar's order. Pages not listed here follow, in file order.
 const ORDER = ["", "getting-started", "clients", "configuration", "usage", "tools", "deployment", "security", "compatibility", "troubleshooting"];
