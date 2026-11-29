@@ -41,6 +41,59 @@ for (const [file, slug] of wanted) {
   else console.warn(`sync-docs: warning: ${file} not found, skipping /docs/${slug ? `${slug}/` : ""}`);
 }
 
+/**
+ * Search-result text for the main pages, by slug. Without an entry, a page's
+ * description is its first paragraph, which often reads badly out of context.
+ * Keep descriptions under 160 characters and say what someone searching would
+ * want to find.
+ */
+const SEO = {
+  "": {
+    title: "crunch-mcp documentation: the Crunch Accounting MCP server",
+    description:
+      "Documentation for crunch-mcp, the open-source MCP server for Crunch Accounting: setup, MCP clients, configuration, every tool, security and troubleshooting.",
+  },
+  "getting-started": {
+    title: "Getting started with the Crunch MCP server | crunch-mcp",
+    description:
+      "Set up crunch-mcp, the Crunch Accounting MCP server: get Crunch API access, install with Homebrew or Docker, log in, connect Claude and ask your first question.",
+  },
+  clients: {
+    title: "Connect Claude and other MCP clients to Crunch | crunch-mcp",
+    description:
+      "Connect crunch-mcp to Claude Code, Claude Desktop, VS Code, Cursor or Codex, over Streamable HTTP or stdio, with Docker or the local binary.",
+  },
+  configuration: {
+    description:
+      "Every crunch-mcp setting: Crunch client ID and login, OAuth scopes and rotating refresh tokens, write, delete and email switches, toolsets and Docker secrets.",
+  },
+  usage: {
+    description:
+      "Example questions to ask about your Crunch Accounting books, the built-in prompts, how changes and dry runs work, receipts and PDFs, and tips for good results.",
+  },
+  tools: {
+    title: "Crunch Accounting MCP tool reference | crunch-mcp",
+    description:
+      "Every crunch-mcp tool and prompt with its arguments: account, banking, clients, suppliers, expenses, recurring expenses, invoices, reports and the raw API.",
+  },
+  deployment: {
+    description:
+      "Run crunch-mcp well: Docker Compose, the token volume, image tags and upgrades, building from source, TLS behind a reverse proxy, hardening and Homebrew.",
+  },
+  security: {
+    description:
+      "How crunch-mcp keeps your Crunch Accounting data safe: the threat model, OAuth scopes, write, delete and email switches, token storage and recommended setups.",
+  },
+  compatibility: {
+    description:
+      "What crunch-mcp supports in the Crunch Accounting public API: OAuth clients, rotating refresh tokens, the API's limits, and what it doesn't cover.",
+  },
+  troubleshooting: {
+    description:
+      "Fix common crunch-mcp problems: a restarting container, clients that can't connect, Crunch login and expired tokens, 403 errors, failed changes, missing tools.",
+  },
+};
+
 const ALERTS = {
   NOTE: "note",
   TIP: "tip",
@@ -110,11 +163,18 @@ function convert(file, slug) {
   const firstParagraph = md.split("\n\n").find((p) => p.trim() && !/^[#|<:`-]/.test(p.trim()));
   let description = firstParagraph ? plain(firstParagraph) : "";
   if (description.length > 160) description = `${description.slice(0, 157).replace(/\s+\S*$/, "")}…`;
+  const seo = SEO[slug] ?? {};
+  if (seo.description) {
+    if (seo.description.length > 160) throw new Error(`${file}: SEO description is over 160 characters`);
+    description = seo.description;
+  }
 
   const frontmatter = [
     "---",
     `title: ${JSON.stringify(title)}`,
     description && `description: ${JSON.stringify(description)}`,
+    // Starlight lets a page's own <title> replace the default "Title | crunch-mcp".
+    seo.title && `head:\n  - tag: title\n    content: ${JSON.stringify(seo.title)}`,
     `editUrl: ${JSON.stringify(`${GITHUB}/edit/main/${file}`)}`,
     "---",
     `<!-- Generated from ${file} by scripts/sync-docs.mjs. Edit that file instead. -->`,
