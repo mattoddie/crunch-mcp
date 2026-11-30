@@ -17,9 +17,9 @@ An open-source [Model Context Protocol](https://modelcontextprotocol.io) server 
 
 [Quick start](#quick-start) · [Documentation](https://crunch-mcp.mattoddie.dev/docs/) · [Tool reference](docs/tools.md) · [Contributing](CONTRIBUTING.md)
 
-<a href="https://www.youtube.com/watch?v=0rJm-9qlDr0"><img src="docs/assets/trailer.jpg" alt="Watch the crunch-mcp trailer on YouTube (1:55)" width="640"></a>
+<a href="https://www.youtube.com/watch?v=ISgYne8ItR8"><img src="docs/assets/trailer.jpg" alt="Watch the crunch-mcp trailer on YouTube (2:14)" width="640"></a>
 
-▶️ **[Watch the two-minute trailer](https://www.youtube.com/watch?v=0rJm-9qlDr0)**
+▶️ **[Watch the two-minute trailer](https://www.youtube.com/watch?v=ISgYne8ItR8)**
 
 </div>
 

@@ -22,7 +22,7 @@ const gridLines = [15000, 20000, 25000].map((v) => ({ y: py(v), label: `£${v / 
 const dayTicks = [0, 7, 15].map((i) => ({ x: px(i), label: `${i + 1} Oct` }));
 
 const title = "crunch-mcp: Crunch Accounting MCP server for Claude";
-const VIDEO = { id: "0rJm-9qlDr0", title: "Talk to your books with AI: the crunch-mcp trailer", seconds: 115 };
+const VIDEO = { id: "ISgYne8ItR8", title: "Talk to your books with AI: the crunch-mcp trailer", seconds: 134 };
 
 const toolsetIcons: Record<string, string> = {
   account: "🏢",
@@ -143,7 +143,7 @@ const brewConnectSnippet = `claude mcp add crunch \\
         name: VIDEO.title,
         description: "Ask your books questions in plain English, and hand your receipts to your AI assistant.",
         thumbnailUrl: new URL("/trailer-poster.jpg", Astro.site).href,
-        uploadDate: "2026-11-29",
+        uploadDate: "2026-11-30",
         duration: `PT${Math.floor(VIDEO.seconds / 60)}M${VIDEO.seconds % 60}S`,
         embedUrl: `https://www.youtube-nocookie.com/embed/${VIDEO.id}`,
         contentUrl: `https://www.youtube.com/watch?v=${VIDEO.id}`,
@@ -372,7 +372,7 @@ const brewConnectSnippet = `claude mcp add crunch \\
           <a class="trailer-play" href={`https://www.youtube.com/watch?v=${VIDEO.id}`} data-video={VIDEO.id} data-title={VIDEO.title}>
             <img src="/trailer-poster.jpg" width="1280" height="720" alt="" loading="lazy" decoding="async" />
             <span class="trailer-btn" aria-hidden="true"><svg viewBox="0 0 24 24" width="30" height="30"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" /></svg></span>
-            <span class="trailer-label">Play the trailer <span>1:55</span></span>
+            <span class="trailer-label">Play the trailer <span>2:14</span></span>
           </a>
         </div>
       </section>
