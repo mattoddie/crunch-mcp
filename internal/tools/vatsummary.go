@@ -67,8 +67,8 @@ func (t *vatTotals) result(countKey string, count int) Obj {
 	return Obj{countKey: count, "by_vat_type": rows, "total": Obj{"net": poundsFromPence(total.net), "vat": poundsFromPence(total.vat), "gross": poundsFromPence(total.gross)}, "vat_pence": total.vat}
 }
 
-// addInvoiceLines adds a sales invoice's lines. Each line's net is its unit price times its
-// quantity and its VAT is vatAmountCharged. When the lines don't add up to the invoice's own
+// addInvoiceLines adds a sales invoice's lines. Each line's net is its priceExclVat (Crunch's
+// line net, quantity × rate; worked out from rate when missing) and its VAT is vatAmountCharged. When the lines don't add up to the invoice's own
 // net and VAT (for example a line without vatAmountCharged), an invoice with one VAT rate is
 // counted from its totals instead, and one with several rates is reported for checking.
 func addInvoiceLines(t *vatTotals, inv Obj) (ok bool) {
@@ -83,13 +83,17 @@ func addInvoiceLines(t *vatTotals, inv Obj) (ok bool) {
 	var sumNet, sumVAT int64
 	rates := map[string]bool{}
 	for _, it := range items {
-		price, _ := crunch.Num(it, "priceExclVat")
-		qty, hasQty := crunch.Num(it, "quantity")
-		if !hasQty {
-			qty = 1
+		net, hasNet := amountPence(it, "priceExclVat")
+		if !hasNet {
+			rate, _ := crunch.Num(it, "rate")
+			qty, hasQty := crunch.Num(it, "quantity")
+			if !hasQty {
+				qty = 1
+			}
+			net = pence(rate * qty)
 		}
 		vat, _ := amountPence(it, "vatAmountCharged")
-		l := line{crunch.Str(it, "vatRate"), pence(price * qty), vat}
+		l := line{crunch.Str(it, "vatRate"), net, vat}
 		lines = append(lines, l)
 		sumNet += l.net
 		sumVAT += l.vat
@@ -156,7 +160,7 @@ func registerVATSummary(c *Context) {
 			}
 		}
 
-		expenses, truncExp, err := allPages(ctx, cl, "/expenses", crunch.Query{"startDate": a.StartDate, "endDate": a.EndDate}, "postingDate,asc")
+		expenses, truncExp, err := allPages(ctx, cl, "/expenses", crunch.Query{"startDate": a.StartDate, "endDate": a.EndDate}, "date,asc")
 		if err != nil {
 			return nil, err
 		}

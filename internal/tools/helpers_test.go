@@ -23,10 +23,20 @@ type testEnv struct {
 }
 
 // newEnv starts a mock Crunch and an MCP session with the given tool options (all tools by default).
+// invoiceVATTypes is what Crunch's /invoices/vat-types returns.
+var invoiceVATTypes = Obj{"vatTypes": []any{
+	Obj{"name": "STANDARD", "displayName": "Standard", "vatPercent": 20},
+	Obj{"name": "REDUCED", "displayName": "Reduced", "vatPercent": 5},
+	Obj{"name": "ZERO", "displayName": "Zero", "vatPercent": 0},
+	Obj{"name": "EXEMPT", "displayName": "Exempt", "vatPercent": 0},
+	Obj{"name": "OUTSIDE_THE_SCOPE", "displayName": "Outside the Scope", "vatPercent": 0},
+}}
+
 func newEnv(t *testing.T, opts ...config.Tools) *testEnv {
 	t.Helper()
 	m := crunchtest.New()
 	t.Cleanup(m.Server.Close)
+	m.On("GET", "/invoices/vat-types", crunchtest.JSON(invoiceVATTypes))
 	cfg := m.Config(filepath.Join(t.TempDir(), "tokens.json"))
 	cfg.AccessToken = crunchtest.AccessToken
 	client, err := crunch.New(cfg)

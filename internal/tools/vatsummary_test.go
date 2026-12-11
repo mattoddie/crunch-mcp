@@ -19,14 +19,14 @@ func TestVATSummary(t *testing.T) {
 	invoices := map[string]Obj{
 		// Two rates, lines that add up: split by line.
 		"1": {"id": 1, "netAmount": 150, "vatAmount": 20, "items": []any{
-			Obj{"priceExclVat": 50, "quantity": 2, "vatRate": "Standard", "vatAmountCharged": 20},
+			Obj{"rate": 50, "priceExclVat": 100, "quantity": 2, "vatRate": "Standard", "vatAmountCharged": 20},
 			Obj{"priceExclVat": 50, "quantity": 1, "vatRate": "Zero Rated", "vatAmountCharged": 0},
 		}},
 		// One rate, no line VAT: counted from the invoice totals.
 		"2": {"id": 2, "netAmount": 99.99, "vatAmount": 20, "items": []any{Obj{"priceExclVat": 99.99, "vatRate": "Standard"}}},
 		// Two rates that don't add up: reported for checking.
 		"5": {"id": 5, "netAmount": 30, "vatAmount": 4, "items": []any{
-			Obj{"priceExclVat": 10, "quantity": 1, "vatRate": "Standard"}, Obj{"priceExclVat": 20, "quantity": 1, "vatRate": "Reduced"},
+			Obj{"rate": 10, "quantity": 1, "vatRate": "Standard"}, Obj{"priceExclVat": 20, "quantity": 1, "vatRate": "Reduced"},
 		}},
 	}
 	env.mock.On("GET", `/invoices/(\d+)`, func(_ crunchtest.Request, m []string) (int, any) {

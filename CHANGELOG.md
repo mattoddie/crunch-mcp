@@ -6,6 +6,24 @@ For crunch-mcp, the "public API" is the set of tool names, their arguments, the 
 
 ## [Unreleased]
 
+### Added
+
+- Attachments can be given as a `url` (an `https://` link the server downloads itself) instead of `content_base64` or `file_path`, in `crunch_create_invoice`, `crunch_add_invoice_attachment`, `crunch_create_expense` and `crunch_add_expense_attachment`. Only hosts in the new `CRUNCH_ATTACHMENT_URL_HOSTS` are allowed (by default `*.sharepoint.com`, `*.files.1drv.com`, `*.1drv.ms`, `1drv.ms` and `onedrive.live.com`, so OneDrive short links work), redirects included, with a 30-second timeout and a 10 MB limit.
+- The docs explain how attachments and downloads work when crunch-mcp runs on another machine (see [Files on a remote server](docs/deployment.md#files-on-a-remote-server)).
+
+### Changed
+
+- An attachment with more than one of `content_base64`, `file_path` and `url` is refused, instead of `file_path` silently winning.
+- `crunch_create_invoice` and `crunch_update_invoice` refuse a `vat_rate` that isn't one of Crunch's invoice VAT types, and list the valid names.
+- `crunch_get_invoice` and the invoice tools' results show each line's `price_excl_vat` as the unit price, as the arguments use it, with the line's `net` and `vat` alongside.
+
+### Fixed
+
+- Invoices created or updated with `items` were saved with £0 amounts, or with the unit price as the line total. Each line now carries its unit price (`rate`), net (quantity × unit price), VAT and gross, and the invoice its net, VAT and gross totals, worked out to the penny from the VAT rate's percentage.
+- `crunch_get_vat_summary` read each invoice line's `priceExclVat` as a unit price and multiplied it by the quantity. It's the line's net.
+- `crunch_list_expenses` failed with HTTP 500, as did the expense parts of `crunch_get_vat_summary`, `crunch_get_aged_creditors` and `crunch_list_credit_notes`, because Crunch returns HTTP 500 when expenses are sorted by `postingDate`. They now sort by `date`, and the `sort` argument's example is `date,desc`.
+- The `due_date` argument of the invoice tools now says that Crunch only sets a due date when an invoice is issued, from its payment terms.
+
 ## [0.7.2] - 2026-12-06
 
 A maintenance release with updated dependencies. crunch-mcp still has 74 tools (40 read, 24 write, 9 delete and 1 email) and 6 prompts.

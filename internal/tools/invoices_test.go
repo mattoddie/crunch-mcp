@@ -28,9 +28,10 @@ func TestCreateInvoiceBody(t *testing.T) {
 		"client_id": 42, "issued_date": "2026-09-05", "bank_account_id": 11, "payment_terms_days": 28, "note": "Thanks!",
 		"items": []any{map[string]any{"description": "Consulting services", "price_excl_vat": "100.00", "vat_rate": "Outside the Scope"}},
 	})
-	want := `{"attachments":[],"bankAccount":{"id":11},"currency":"POUND_STERLING","customer":{"id":42},"issuedDate":"2026-09-05",` +
-		`"items":[{"description":"Consulting services","lineType":"S","priceExclVat":100.00,"quantity":1,"vatRate":"Outside the Scope"}],` +
-		`"lineItemType":"SIMPLE","note":{"text":"Thanks!"},"payment":{"paymentTerms":{"days":28}}}`
+	want := `{"attachments":[],"bankAccount":{"id":11},"currency":"POUND_STERLING","customer":{"id":42},"grossAmount":100.00,"issuedDate":"2026-09-05",` +
+		`"items":[{"amount":100.00,"description":"Consulting services","lineType":"S","priceExclVat":100.00,"quantity":1,"rate":100.00,` +
+		`"vatAmountCharged":0.00,"vatAmountDue":0.00,"vatRate":"Outside the Scope"}],` +
+		`"lineItemType":"SIMPLE","netAmount":100.00,"note":{"text":"Thanks!"},"payment":{"paymentTerms":{"days":28}},"vatAmount":0.00}`
 	if got := asJSON(t, env.mock.Last("POST").Body); got != want {
 		t.Errorf("body:\n got %s\nwant %s", got, want)
 	}
@@ -39,6 +40,74 @@ func TestCreateInvoiceBody(t *testing.T) {
 	}
 	if msg := env.callErr("crunch_create_invoice", map[string]any{"client_id": 42, "issued_date": "2026-09-05", "items": []any{}}); !strings.Contains(msg, "at least one item") {
 		t.Errorf("no items: %s", msg)
+	}
+}
+
+// Crunch's lines carry rate (unit price), priceExclVat (line net = quantity × rate), the
+// line's VAT and gross, and the invoice its totals; without them it saves £0 amounts.
+func TestInvoiceLineAmounts(t *testing.T) {
+	items := []any{
+		map[string]any{"description": "Consultancy", "price_excl_vat": 875, "quantity": 5, "vat_rate": "Standard"},
+		map[string]any{"description": "Office space", "price_excl_vat": "45.00", "vat_rate": "standard"},
+	}
+	wantItems := `[{"amount":5250.00,"description":"Consultancy","lineType":"S","priceExclVat":4375.00,"quantity":5,"rate":875,` +
+		`"vatAmountCharged":875.00,"vatAmountDue":875.00,"vatRate":"Standard"},` +
+		`{"amount":54.00,"description":"Office space","lineType":"S","priceExclVat":45.00,"quantity":1,"rate":45.00,` +
+		`"vatAmountCharged":9.00,"vatAmountDue":9.00,"vatRate":"standard"}]`
+	check := func(name string, body Obj) {
+		t.Helper()
+		if got := asJSON(t, body["items"]); got != wantItems {
+			t.Errorf("%s items:\n got %s\nwant %s", name, got, wantItems)
+		}
+		if got := asJSON(t, []any{body["netAmount"], body["vatAmount"], body["grossAmount"]}); got != `[4420.00,884.00,5304.00]` {
+			t.Errorf("%s totals: %s", name, got)
+		}
+	}
+
+	env := newEnv(t)
+	env.call("crunch_create_invoice", map[string]any{"client_id": 42, "issued_date": "2026-12-04", "due_date": "2027-01-03", "items": items})
+	check("create", env.mock.Last("POST").Body.(Obj))
+	if due := env.mock.Last("POST").Body.(Obj)["dueDate"]; due != "2027-01-03" {
+		t.Errorf("dueDate not sent: %v", due)
+	}
+
+	env.mock.On("GET", "/invoices/500", func(crunchtest.Request, []string) (int, any) { return 200, jsonObj(t, invoiceFixture) })
+	env.call("crunch_update_invoice", map[string]any{"invoice_id": 500, "items": items})
+	check("update", env.mock.Last("PUT").Body.(Obj))
+
+	// One line alone: 5 × £875 at 20% is 4375 net, 875 VAT, 5250 gross.
+	env.call("crunch_create_invoice", map[string]any{"client_id": 42, "issued_date": "2026-12-04", "items": items[:1]})
+	body := env.mock.Last("POST").Body.(Obj)
+	if got := asJSON(t, []any{body["netAmount"], body["vatAmount"], body["grossAmount"]}); got != `[4375.00,875.00,5250.00]` {
+		t.Errorf("single line totals: %s", got)
+	}
+
+	msg := env.callErr("crunch_create_invoice", map[string]any{"client_id": 42, "issued_date": "2026-12-04",
+		"items": []any{map[string]any{"description": "x", "price_excl_vat": 1, "vat_rate": "STANDARD_RATE"}}})
+	if !strings.Contains(msg, `unknown VAT rate "STANDARD_RATE"`) || !strings.Contains(msg, "Outside the Scope") {
+		t.Errorf("unknown rate: %s", msg)
+	}
+}
+
+func TestInvoiceLineRounding(t *testing.T) {
+	for _, c := range []struct {
+		price, qty string
+		pct        float64
+		net, vat   int64
+	}{
+		{"0.10", "0.3333", 20, 3, 1},             // 3.333p net, 0.6p VAT
+		{"0.25", "0.5", 20, 13, 3},               // 12.5p rounds up, 2.6p VAT
+		{"-0.25", "0.5", 20, -13, -3},            // halves round away from zero
+		{"12.50", "1", 5, 1250, 63},              // 62.5p VAT rounds up
+		{"999.99", "1.5", 20, 150000 - 1, 30000}, // 1499.985 -> 1499.99, VAT 299.998 -> 300.00
+	} {
+		l, err := InvoiceItem{PriceExclVAT: Money(c.price), Quantity: Quantity(c.qty)}.line(c.pct)
+		if err != nil || l.net != c.net || l.vat != c.vat {
+			t.Errorf("%s × %s at %v%%: got %+v %v, want net %d vat %d", c.price, c.qty, c.pct, l, err, c.net, c.vat)
+		}
+	}
+	if _, err := (InvoiceItem{PriceExclVAT: "20000000", Quantity: "1"}).line(20); err == nil {
+		t.Error("huge price accepted")
 	}
 }
 
