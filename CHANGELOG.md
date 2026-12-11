@@ -6,6 +6,10 @@ For crunch-mcp, the "public API" is the set of tool names, their arguments, the 
 
 ## [Unreleased]
 
+### Security
+
+- Built with Go 1.27.5, which fixes five vulnerabilities in the standard library's `net/http`, `encoding/json` and media type parsing (GO-2026-7037, GO-2026-7038, GO-2026-7049, GO-2026-7051 and GO-2026-7052).
+
 ## [0.7.2] - 2026-12-06
 
 A maintenance release with updated dependencies. crunch-mcp still has 74 tools (40 read, 24 write, 9 delete and 1 email) and 6 prompts.
