@@ -6,6 +6,10 @@ For crunch-mcp, the "public API" is the set of tool names, their arguments, the 
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-11
+
+Invoices now carry correct amounts, expense lists work again, attachments can come from a SharePoint or OneDrive link, and the build picks up Go 1.27.5's security fixes. crunch-mcp still has 74 tools (40 read, 24 write, 9 delete and 1 email) and 6 prompts.
+
 ### Added
 
 - Attachments can be given as a `url` (an `https://` link the server downloads itself) instead of `content_base64` or `file_path`, in `crunch_create_invoice`, `crunch_add_invoice_attachment`, `crunch_create_expense` and `crunch_add_expense_attachment`. Only hosts in the new `CRUNCH_ATTACHMENT_URL_HOSTS` are allowed (by default `*.sharepoint.com`, `*.files.1drv.com`, `*.1drv.ms`, `1drv.ms` and `onedrive.live.com`, so OneDrive short links work), redirects included, with a 30-second timeout and a 10 MB limit.
@@ -214,7 +218,8 @@ First release. It hasn't yet been tested against a live Crunch account, so expec
 - Multi-arch distroless Docker image (`linux/amd64`, `linux/arm64`) published to GHCR on each release, with SBOM and provenance attestation.
 - Documentation, including a tool reference generated from the code.
 
-[Unreleased]: https://github.com/mattoddie/crunch-mcp/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/mattoddie/crunch-mcp/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/mattoddie/crunch-mcp/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/mattoddie/crunch-mcp/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/mattoddie/crunch-mcp/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/mattoddie/crunch-mcp/compare/v0.6.0...v0.7.0
