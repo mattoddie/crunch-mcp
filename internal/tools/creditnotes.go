@@ -89,7 +89,7 @@ func registerCreditNotes(c *Context) {
 		}
 		if kind == "expenses" || kind == "all" {
 			// A supplier's credit note is dated on or after its expense, so only the end date narrows the expenses fetched.
-			expenses, trunc, err := allPages(ctx, cl, "/expenses", crunch.Query{"endDate": a.EndDate}, "postingDate,desc")
+			expenses, trunc, err := allPages(ctx, cl, "/expenses", crunch.Query{"endDate": a.EndDate}, "date,desc")
 			if err != nil {
 				return nil, err
 			}

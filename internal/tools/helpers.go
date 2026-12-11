@@ -20,7 +20,7 @@ import (
 type PageArgs struct {
 	Page     *int   `json:"page,omitempty" jsonschema:"Page to fetch, starting at 0 (default 0)"`
 	PageSize *int   `json:"page_size,omitempty" jsonschema:"Results per page, up to 200 (default 50)"`
-	Sort     string `json:"sort,omitempty" jsonschema:"Sort order as field,asc or field,desc, for example postingDate,desc"`
+	Sort     string `json:"sort,omitempty" jsonschema:"Sort order as field,asc or field,desc, for example date,desc"`
 	All      bool   `json:"all,omitempty" jsonschema:"Fetch every page (up to limit results, default 1000) instead of a single page"`
 	// MaxItems caps how many results All fetches (default 1000, at most maxPagedItems).
 	// It isn't an argument: list tools set it from limit (see fetchCap).
@@ -260,7 +260,8 @@ type Attachment struct {
 	FileName      string `json:"filename" jsonschema:"File name including its extension, for example receipt.jpg"`
 	ContentBase64 string `json:"content_base64,omitempty" jsonschema:"The file as base64, or as a data URI (data:image/jpeg;base64,...)"`
 	FilePath      string `json:"file_path,omitempty" jsonschema:"Instead of content_base64: path to a file in the server's CRUNCH_FILES_DIR (absolute, or relative to it). Only works when the server sets CRUNCH_FILES_DIR"`
-	MimeType      string `json:"mime_type,omitempty" jsonschema:"MIME type, for example image/jpeg (guessed from the file name when omitted)"`
+	URL           string `json:"url,omitempty" jsonschema:"Instead of content_base64: an https link the server downloads the file from (a direct download link, for example a SharePoint or OneDrive link with download=1). Only hosts in the server's CRUNCH_ATTACHMENT_URL_HOSTS are allowed; up to 10 MB"`
+	MimeType      string `json:"mime_type,omitempty" jsonschema:"MIME type, for example image/jpeg (from the download's Content-Type for url, otherwise guessed from the file name, when omitted)"`
 }
 
 var (
@@ -270,10 +271,28 @@ var (
 
 // dataURI builds the data URI Crunch expects in fileContents. Raw base64
 // without the data: prefix is accepted by the API but saves an empty file.
-func (a Attachment) dataURI(c *Context) (string, error) {
+func (a Attachment) dataURI(ctx context.Context, c *Context) (string, error) {
 	mimeType := a.MimeType
 	var b64 string
+	sources := 0
+	for _, s := range []string{a.ContentBase64, a.FilePath, a.URL} {
+		if s != "" {
+			sources++
+		}
+	}
+	if sources > 1 {
+		return "", fmt.Errorf("give only one of content_base64, file_path and url for %s", a.FileName)
+	}
 	switch {
+	case a.URL != "":
+		data, served, err := c.fetchAttachmentURL(ctx, a.URL)
+		if err != nil {
+			return "", err
+		}
+		if mimeType == "" {
+			mimeType = served
+		}
+		b64 = base64.StdEncoding.EncodeToString(data)
 	case a.FilePath != "":
 		data, err := c.readLocalFile(a.FilePath)
 		if err != nil {
@@ -298,7 +317,7 @@ func (a Attachment) dataURI(c *Context) (string, error) {
 			return "", fmt.Errorf("%s is larger than 10 MB", a.FileName)
 		}
 	default:
-		return "", fmt.Errorf("give content_base64 or file_path for %s", a.FileName)
+		return "", fmt.Errorf("give content_base64, file_path or url for %s", a.FileName)
 	}
 	if mimeType == "" {
 		mimeType = mimeTypeFor(a.FileName)
@@ -307,10 +326,10 @@ func (a Attachment) dataURI(c *Context) (string, error) {
 }
 
 // attachmentsBody numbers attachments from firstID, as Crunch expects (0, 1, 2...).
-func attachmentsBody(c *Context, files []Attachment, firstID int64) ([]Obj, error) {
+func attachmentsBody(ctx context.Context, c *Context, files []Attachment, firstID int64) ([]Obj, error) {
 	out := make([]Obj, 0, len(files))
 	for i, f := range files {
-		uri, err := f.dataURI(c)
+		uri, err := f.dataURI(ctx, c)
 		if err != nil {
 			return nil, err
 		}

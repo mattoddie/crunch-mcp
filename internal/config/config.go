@@ -55,7 +55,14 @@ type Tools struct {
 	RawAllow []string
 	// RawReadOnly keeps the raw API tool to reading even when writes are on (CRUNCH_RAW_READ_ONLY).
 	RawReadOnly bool
+	// AttachmentURLHosts are the hosts attachment `url`s may be downloaded from
+	// (CRUNCH_ATTACHMENT_URL_HOSTS): lower-case host names, or *.domain for any subdomain
+	// of domain. Empty disables downloading attachments from URLs.
+	AttachmentURLHosts []string
 }
+
+// DefaultAttachmentURLHosts is the default CRUNCH_ATTACHMENT_URL_HOSTS: SharePoint and OneDrive.
+const DefaultAttachmentURLHosts = "*.sharepoint.com,*.files.1drv.com,*.1drv.ms,1drv.ms,onedrive.live.com"
 
 // AuditLogStderr is the CRUNCH_AUDIT_LOG value that writes the audit log to standard error.
 const AuditLogStderr = "stderr"
@@ -63,6 +70,7 @@ const AuditLogStderr = "stderr"
 // AllTools enables every tool, for documentation and tests.
 func AllTools() Tools {
 	t := Tools{AllowWrites: true, AllowDeletes: true, AllowEmail: true, Toolsets: map[string]bool{}}
+	t.AttachmentURLHosts, _ = attachmentURLHosts(DefaultAttachmentURLHosts)
 	for _, ts := range Toolsets {
 		t.Toolsets[ts] = true
 	}
@@ -323,6 +331,9 @@ func Load(env Env) (*Config, error) {
 	if t.RawReadOnly, err = boolValue("CRUNCH_RAW_READ_ONLY", get("CRUNCH_RAW_READ_ONLY"), false); err != nil {
 		return nil, err
 	}
+	if t.AttachmentURLHosts, err = attachmentURLHosts(or(get("CRUNCH_ATTACHMENT_URL_HOSTS"), DefaultAttachmentURLHosts)); err != nil {
+		return nil, err
+	}
 	t.AuditLog = get("CRUNCH_AUDIT_LOG")
 	if err := CheckAuditLog(t.AuditLog); err != nil {
 		return nil, err
@@ -350,6 +361,44 @@ func rawAllow(v string) ([]string, error) {
 		out = append(out, p)
 	}
 	return out, nil
+}
+
+var hostNameRe = regexp.MustCompile(`^(\*\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$`)
+
+// attachmentURLHosts parses CRUNCH_ATTACHMENT_URL_HOSTS. "none" turns attachment URLs off.
+func attachmentURLHosts(v string) ([]string, error) {
+	if strings.EqualFold(strings.TrimSpace(v), "none") {
+		return nil, nil
+	}
+	var out []string
+	for _, h := range strings.Split(v, ",") {
+		h = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(h)), ".")
+		if h == "" {
+			continue
+		}
+		if !hostNameRe.MatchString(h) {
+			return nil, fmt.Errorf("CRUNCH_ATTACHMENT_URL_HOSTS entries must be host names such as files.example.com, or *.example.com for any subdomain (no scheme, port, path or IP address), got %q", h)
+		}
+		out = append(out, h)
+	}
+	return out, nil
+}
+
+// AttachmentURLHostAllowed reports whether attachments may be downloaded from host (lower-case,
+// without a port) under CRUNCH_ATTACHMENT_URL_HOSTS. *.example.com matches subdomains of
+// example.com, not example.com itself.
+func (t Tools) AttachmentURLHostAllowed(host string) bool {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	for _, h := range t.AttachmentURLHosts {
+		if suffix, ok := strings.CutPrefix(h, "*"); ok {
+			if strings.HasSuffix(host, suffix) && len(host) > len(suffix) {
+				return true
+			}
+		} else if host == h {
+			return true
+		}
+	}
+	return false
 }
 
 // RawAllowed reports whether the raw API tool may use a canonical, lower-case path under

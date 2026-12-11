@@ -35,7 +35,7 @@ func TestListExpensesPagesAndSummarises(t *testing.T) {
 	})
 	res := env.obj("crunch_list_expenses", map[string]any{"from": "2026-01-01", "has_attachment": false, "supplier_id": 5})
 	q := env.mock.Last("GET").Query
-	if q.Get("startDate") != "2026-01-01" || q.Get("attachment") != "false" || q.Get("supplierId") != "5" || q.Get("sort") != "postingDate,desc" || q.Get("size") != "50" {
+	if q.Get("startDate") != "2026-01-01" || q.Get("attachment") != "false" || q.Get("supplierId") != "5" || q.Get("sort") != "date,desc" || q.Get("size") != "50" {
 		t.Errorf("query: %v", q)
 	}
 	if num(res["next_page"]) != 1 || num(res["total"]) != 3 {

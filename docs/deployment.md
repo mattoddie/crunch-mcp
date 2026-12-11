@@ -47,6 +47,16 @@ To listen on one interface only, such as a LAN address or localhost when you use
 
 To attach files by `file_path` or save downloads with `save_to`, mount a folder for them and point `CRUNCH_FILES_DIR` at it, for example `- ./files:/files` under `volumes` and `CRUNCH_FILES_DIR=/files` in `.env`. Make it writable by UID `65532` for `save_to`. Without it, both are refused.
 
+### Files on a remote server
+
+`file_path` and `save_to` use the disk of the machine running crunch-mcp, not the machine your MCP client runs on. When crunch-mcp runs remotely (on a server, a NAS or in the cloud), a path to a receipt on your laptop won't work, even if the same path exists on the server. You have three choices:
+
+- **Send the file in the call.** `content_base64` works everywhere and needs no setup. It's how an assistant passes a file you've attached to the chat, but large files make big tool calls.
+- **Give a link.** `url` has the server download the file from SharePoint or OneDrive (or other hosts you list in `CRUNCH_ATTACHMENT_URL_HOSTS`). It needs no shared folder, but the server must be able to reach the host.
+- **Share a folder with the server.** Set `CRUNCH_FILES_DIR` to a folder on the server that you also fill from your own machine, for example with a network share, Syncthing or `rclone`, and use paths inside it. Downloads saved with `save_to` land there too. Keep it to attachments and downloads: anyone who can call the tools can upload any file in it to Crunch.
+
+Leave `CRUNCH_FILES_DIR` unset if you don't need either `file_path` or `save_to`.
+
 ## The token volume
 
 The server keeps its Crunch login in `/data/tokens.json`. Crunch replaces the refresh token every time it's used, so this file changes about once an hour while the server is busy, and it must survive restarts and upgrades. See [Refresh tokens rotate](configuration.md#refresh-tokens-rotate).

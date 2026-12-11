@@ -143,7 +143,8 @@ The input struct **is** the tool's argument schema:
 | `set()` | Build a request body, skipping empty strings and nil pointers. |
 | `merge()` | Apply `extra` or `changes` (raw Crunch fields) last, so they override typed arguments. |
 | `ref()` | Turn an optional ID into Crunch's `{"id": …}` reference. |
-| `Attachment` and `attachmentsBody()` | Uploads from base64, a `data:` URI or a file path, sent as the `data:` URIs Crunch requires. |
+| `Attachment` and `attachmentsBody()` | Uploads from base64, a `data:` URI, a file path or a URL, sent as the `data:` URIs Crunch requires. URLs are fetched by `fetchAttachmentURL()` in `attachurl.go`: https only, hosts and redirects checked against `CRUNCH_ATTACHMENT_URL_HOSTS`, public addresses only, with a timeout and a size cap. |
+| `invoiceItemsBody()` | Invoice lines with their amounts worked out (`invoicelines.go`): Crunch saves £0 unless each line has its `rate`, `priceExclVat` (line net), VAT and `amount`, and the invoice its totals. |
 | `fileResult()` | Downloads: images inline, other files as embedded resources, and `save_to` without overwriting. |
 | `guards.go` | Checks that apply the switches inside request bodies: `checkFields()` (raw `extra` and `changes` fields: no reminders or send flags without email, and no `id` on a create), `checkReminders()` (payment reminders need email), `checkKeepsEntries()` (updates keep payments and attachments without deletes), and `readLocalFile()`/`saveLocalFile()` (files stay inside `CRUNCH_FILES_DIR`). Use them in any new tool that takes raw fields, updates a record with payments or attachments, or touches local files. |
 

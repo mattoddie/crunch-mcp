@@ -229,7 +229,7 @@ func registerReports(c *Context) {
 		if err != nil {
 			return nil, err
 		}
-		expenses, truncated, err := allPages(ctx, cl, "/expenses", crunch.Query{"endDate": asOfStr}, "postingDate,desc")
+		expenses, truncated, err := allPages(ctx, cl, "/expenses", crunch.Query{"endDate": asOfStr}, "date,desc")
 		if err != nil {
 			return nil, err
 		}

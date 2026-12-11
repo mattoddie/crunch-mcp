@@ -268,3 +268,33 @@ func TestRawAllowAndReadOnly(t *testing.T) {
 		t.Error("bad CRUNCH_RAW_READ_ONLY accepted")
 	}
 }
+
+func TestAttachmentURLHosts(t *testing.T) {
+	cfg, err := Load(MapEnv(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for host, ok := range map[string]bool{
+		"contoso.sharepoint.com": true, "contoso-my.sharepoint.com": true, "public.ch.files.1drv.com": true, "x.1drv.ms": true, "1drv.ms": true, "onedrive.live.com": true,
+		"sharepoint.com": false, "evilsharepoint.com": false, "x.onedrive.live.com": false, "live.com": false, "contoso.sharepoint.com.example.com": false, "example.com": false,
+	} {
+		if got := cfg.Tools.AttachmentURLHostAllowed(host); got != ok {
+			t.Errorf("default list, %s: %v", host, got)
+		}
+	}
+	cfg, err = Load(MapEnv(map[string]string{"CRUNCH_ATTACHMENT_URL_HOSTS": " Files.Example.com. , *.example.org,,"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Tools.AttachmentURLHostAllowed("files.example.com") || !cfg.Tools.AttachmentURLHostAllowed("a.b.example.org") || cfg.Tools.AttachmentURLHostAllowed("contoso.sharepoint.com") {
+		t.Errorf("custom list: %v", cfg.Tools.AttachmentURLHosts)
+	}
+	if cfg, err = Load(MapEnv(map[string]string{"CRUNCH_ATTACHMENT_URL_HOSTS": "none"})); err != nil || len(cfg.Tools.AttachmentURLHosts) != 0 {
+		t.Errorf("none: %v %v", cfg.Tools.AttachmentURLHosts, err)
+	}
+	for _, bad := range []string{"https://files.example.com", "files.example.com:443", "192.0.2.1", "*", "*.com.", "files.example.com/path", "a.*.example.com"} {
+		if _, err := Load(MapEnv(map[string]string{"CRUNCH_ATTACHMENT_URL_HOSTS": bad})); err == nil || !strings.Contains(err.Error(), "CRUNCH_ATTACHMENT_URL_HOSTS") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}

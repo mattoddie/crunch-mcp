@@ -178,6 +178,12 @@ Payments and attachments have their own tools, which also keep what's already th
 
 Some arguments replace a whole list: `line_items` on an expense and `items` on an invoice replace all existing lines, and a new `billing_address` replaces the whole address. For fields without their own argument, `changes` (on updates) and `extra` (on creates) take Crunch's own field names and are merged in last. Without `CRUNCH_ALLOW_DELETES`, an update whose `changes` would drop an existing payment or attachment is refused, and without `CRUNCH_ALLOW_EMAIL`, so is anything that turns on payment reminders.
 
+### Invoice amounts
+
+Invoice lines take the unit price excluding VAT (`price_excl_vat`), the quantity and the VAT rate's name. crunch-mcp works out each line's net (quantity × unit price, to the penny), VAT (at the rate's percentage from `crunch_list_vat_types for=invoices`) and gross, and the invoice's net, VAT and gross totals, because Crunch saves £0 amounts when they're left out. For example, 5 days at £875 with Standard VAT is £4,375.00 net, £875.00 VAT and £5,250.00 gross. Halfpennies round away from zero.
+
+Crunch only sets an invoice's due date (from its payment terms) and the VAT due on each line when the invoice is issued, so drafts show neither, even when you pass `due_date`. To change when an invoice is due, set `payment_terms_days`.
+
 ### Issuing and emailing invoices
 
 - `crunch_create_invoice` creates a **draft**. Drafts can be changed or deleted freely.
@@ -191,10 +197,11 @@ Deleting needs `CRUNCH_ALLOW_DELETES=true` as well. With it off, the delete tool
 
 ## Receipts, attachments and PDFs
 
-**Uploading.** Tools that take `attachments` (creating an expense or invoice, or adding to one) accept each file in one of two ways:
+**Uploading.** Tools that take `attachments` (creating an expense or invoice, or adding to one) accept each file in one of three ways:
 
 - `content_base64`: the file as base64 or as a `data:` URI. This is how an assistant passes a file you've attached to the chat.
 - `file_path`: a path to a file **on the machine running crunch-mcp**, inside `CRUNCH_FILES_DIR` (absolute, or relative to it). It's refused unless the server sets `CRUNCH_FILES_DIR`. In Docker, mount a folder into the container and point `CRUNCH_FILES_DIR` at it.
+- `url`: an `https://` link that crunch-mcp downloads the file from itself, so a large file doesn't have to pass through the assistant as base64. Only hosts in `CRUNCH_ATTACHMENT_URL_HOSTS` are allowed (SharePoint and OneDrive by default), and every redirect must stay on that list. Use a direct download link: a SharePoint or OneDrive sharing link opens a web page unless you add `download=1`, and crunch-mcp refuses web pages. The MIME type comes from the download's `Content-Type`, or from the file name.
 
 Files can be up to 10 MB each, and an invoice can have up to five. Crunch needs attachments sent as `data:` URIs, and a raw file uploaded any other way is saved as an empty file. crunch-mcp always builds the `data:` URI for you, guessing the MIME type from the file name when you don't give one.
 

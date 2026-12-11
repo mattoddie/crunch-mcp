@@ -198,7 +198,7 @@ func TestMoneyAndQuantityPrecision(t *testing.T) {
 	if create("100.50", "1.2345") || create(-10, 2) {
 		t.Error("valid amounts refused")
 	}
-	if got := asJSON(t, env.mock.Last("POST").Body.(Obj)["items"]); !strings.Contains(got, `"priceExclVat":-10`) {
+	if got := asJSON(t, env.mock.Last("POST").Body.(Obj)["items"]); !strings.Contains(got, `"priceExclVat":-20.00`) || !strings.Contains(got, `"rate":-10`) {
 		t.Errorf("items: %s", got)
 	}
 }

@@ -339,7 +339,7 @@ List payments recorded in Crunch against a bank account (supplier payments, cust
 | `page_size` | integer |  | Results per page, up to 200 (default 50) |
 | `raw` | boolean |  | Return the full objects from the API instead of compact summaries (larger) |
 | `search` | string |  | Case-insensitive substring match on any value |
-| `sort` | string |  | Sort order as field,asc or field,desc, for example postingDate,desc |
+| `sort` | string |  | Sort order as field,asc or field,desc, for example date,desc |
 
 ### crunch_list_bank_accounts
 
@@ -640,7 +640,8 @@ Attach one or more files (receipts, invoices) to an existing expense. Existing a
 | `attachments[].filename` | string | yes | File name including its extension, for example receipt.jpg |
 | `attachments[].content_base64` | string |  | The file as base64, or as a data URI (data:image/jpeg;base64,...) |
 | `attachments[].file_path` | string |  | Instead of content_base64: path to a file in the server's CRUNCH_FILES_DIR (absolute, or relative to it). Only works when the server sets CRUNCH_FILES_DIR |
-| `attachments[].mime_type` | string |  | MIME type, for example image/jpeg (guessed from the file name when omitted) |
+| `attachments[].mime_type` | string |  | MIME type, for example image/jpeg (from the download's Content-Type for url, otherwise guessed from the file name, when omitted) |
+| `attachments[].url` | string |  | Instead of content_base64: an https link the server downloads the file from (a direct download link, for example a SharePoint or OneDrive link with download=1). Only hosts in the server's CRUNCH_ATTACHMENT_URL_HOSTS are allowed; up to 10 MB |
 | `expense_id` | integer | yes | Expense ID (see crunch_list_expenses) |
 | `dry_run` | boolean |  | Preview: return the request that would be sent (for an update, the fields that would change) without sending it |
 
@@ -683,7 +684,8 @@ Record an expense: who it was from, the date, one or more lines (expense type, V
 | `attachments[].filename` | string | yes | File name including its extension, for example receipt.jpg |
 | `attachments[].content_base64` | string |  | The file as base64, or as a data URI (data:image/jpeg;base64,...) |
 | `attachments[].file_path` | string |  | Instead of content_base64: path to a file in the server's CRUNCH_FILES_DIR (absolute, or relative to it). Only works when the server sets CRUNCH_FILES_DIR |
-| `attachments[].mime_type` | string |  | MIME type, for example image/jpeg (guessed from the file name when omitted) |
+| `attachments[].mime_type` | string |  | MIME type, for example image/jpeg (from the download's Content-Type for url, otherwise guessed from the file name, when omitted) |
+| `attachments[].url` | string |  | Instead of content_base64: an https link the server downloads the file from (a direct download link, for example a SharePoint or OneDrive link with download=1). Only hosts in the server's CRUNCH_ATTACHMENT_URL_HOSTS are allowed; up to 10 MB |
 | `create_supplier` | boolean |  | With supplier_name: create the supplier if it doesn't exist yet (default false) |
 | `dry_run` | boolean |  | Preview: return the request that would be sent (for an update, the fields that would change) without sending it |
 | `extra` | object |  | Additional raw ExpenseDto fields, using Crunch's own field names (advanced). Merged last. |
@@ -773,7 +775,7 @@ List expenses (purchases, receipts and bills), newest first, filtered by supplie
 | `payment_to` | string |  | Paid on or before (YYYY-MM-DD) |
 | `raw` | boolean |  | Return the full objects from the API instead of compact summaries (larger) |
 | `search` | string |  | Case-insensitive substring match on any value |
-| `sort` | string |  | Sort order as field,asc or field,desc, for example postingDate,desc |
+| `sort` | string |  | Sort order as field,asc or field,desc, for example date,desc |
 | `supplier_id` | integer |  | Only this supplier's expenses |
 | `to` | string |  | Expenses dated on or before (YYYY-MM-DD) |
 
@@ -898,7 +900,7 @@ List recurring expenses (regular bills such as rent, phone or software subscript
 | `page_size` | integer |  | Results per page, up to 200 (default 50) |
 | `raw` | boolean |  | Return the full objects from the API instead of compact summaries (larger) |
 | `search` | string |  | Case-insensitive substring match on any value |
-| `sort` | string |  | Sort order as field,asc or field,desc, for example postingDate,desc |
+| `sort` | string |  | Sort order as field,asc or field,desc, for example date,desc |
 
 ### crunch_update_recurring_expense
 
@@ -959,7 +961,8 @@ Attach files (for example timesheets) to a sales invoice. Existing attachments a
 | `attachments[].filename` | string | yes | File name including its extension, for example receipt.jpg |
 | `attachments[].content_base64` | string |  | The file as base64, or as a data URI (data:image/jpeg;base64,...) |
 | `attachments[].file_path` | string |  | Instead of content_base64: path to a file in the server's CRUNCH_FILES_DIR (absolute, or relative to it). Only works when the server sets CRUNCH_FILES_DIR |
-| `attachments[].mime_type` | string |  | MIME type, for example image/jpeg (guessed from the file name when omitted) |
+| `attachments[].mime_type` | string |  | MIME type, for example image/jpeg (from the download's Content-Type for url, otherwise guessed from the file name, when omitted) |
+| `attachments[].url` | string |  | Instead of content_base64: an https link the server downloads the file from (a direct download link, for example a SharePoint or OneDrive link with download=1). Only hosts in the server's CRUNCH_ATTACHMENT_URL_HOSTS are allowed; up to 10 MB |
 | `invoice_id` | integer | yes | Invoice ID (see crunch_list_invoices) |
 | `dry_run` | boolean |  | Preview: return the request that would be sent (for an update, the fields that would change) without sending it |
 
@@ -982,7 +985,7 @@ Record a payment received from a customer against an issued invoice (full or par
 
 🟠 write
 
-Create a draft sales invoice for a client: date, lines (description, unit price excluding VAT, quantity, VAT rate), payment terms and the bank account to be paid into. Crunch's API only supports GBP. The invoice stays a draft until crunch_issue_invoice. Look up the client (crunch_list_clients), VAT rates (crunch_list_vat_types for=invoices) and bank account first.
+Create a draft sales invoice for a client: date, lines (description, unit price excluding VAT, quantity, VAT rate), payment terms and the bank account to be paid into. Each line's net, VAT and gross, and the invoice totals, are worked out here from the unit price, quantity and the VAT rate's percentage. Crunch's API only supports GBP. The invoice stays a draft until crunch_issue_invoice; Crunch sets the due date (from the payment terms) and the VAT due only when it is issued, so drafts show neither. Look up the client (crunch_list_clients), VAT rates (crunch_list_vat_types for=invoices) and bank account first.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -998,10 +1001,11 @@ Create a draft sales invoice for a client: date, lines (description, unit price 
 | `attachments[].filename` | string | yes | File name including its extension, for example receipt.jpg |
 | `attachments[].content_base64` | string |  | The file as base64, or as a data URI (data:image/jpeg;base64,...) |
 | `attachments[].file_path` | string |  | Instead of content_base64: path to a file in the server's CRUNCH_FILES_DIR (absolute, or relative to it). Only works when the server sets CRUNCH_FILES_DIR |
-| `attachments[].mime_type` | string |  | MIME type, for example image/jpeg (guessed from the file name when omitted) |
+| `attachments[].mime_type` | string |  | MIME type, for example image/jpeg (from the download's Content-Type for url, otherwise guessed from the file name, when omitted) |
+| `attachments[].url` | string |  | Instead of content_base64: an https link the server downloads the file from (a direct download link, for example a SharePoint or OneDrive link with download=1). Only hosts in the server's CRUNCH_ATTACHMENT_URL_HOSTS are allowed; up to 10 MB |
 | `bank_account_id` | integer |  | Bank account the customer should pay into, shown on the invoice (see crunch_list_bank_accounts) |
 | `dry_run` | boolean |  | Preview: return the request that would be sent (for an update, the fields that would change) without sending it |
-| `due_date` | string |  | Due date (YYYY-MM-DD); worked out from the payment terms when omitted |
+| `due_date` | string |  | Due date (YYYY-MM-DD). Crunch doesn't keep a due date on drafts: it sets one from the payment terms when the invoice is issued, so use payment_terms_days to control it |
 | `extra` | object |  | Additional raw SalesInvoiceDto fields, using Crunch's own field names (advanced). Merged last. |
 | `line_item_type` | `"SIMPLE"` \| `"DETAILED"` |  | SIMPLE (default) or DETAILED lines |
 | `note` | string |  | Note printed on the invoice (see crunch_get_default_invoice_note) |
@@ -1133,7 +1137,7 @@ List sales invoices, newest first: number, customer, dates, status, amounts and 
 | `page_size` | integer |  | Results per page, up to 200 (default 50) |
 | `raw` | boolean |  | Return the full objects from the API instead of compact summaries (larger) |
 | `search` | string |  | Case-insensitive substring match on any value |
-| `sort` | string |  | Sort order as field,asc or field,desc, for example postingDate,desc |
+| `sort` | string |  | Sort order as field,asc or field,desc, for example date,desc |
 | `status` | string |  | Only invoices with this status, as shown in the status field (for example DRAFT); fetches all pages and filters them here |
 
 ### crunch_remove_invoice_payment
@@ -1161,7 +1165,7 @@ Change a sales invoice. The current invoice is fetched and only what you pass ch
 | `changes` | object |  | Raw SalesInvoiceDto fields to merge into the current invoice (advanced) |
 | `client_id` | integer |  | Move the invoice to this customer |
 | `dry_run` | boolean |  | Preview: return the request that would be sent (for an update, the fields that would change) without sending it |
-| `due_date` | string |  | New due date (YYYY-MM-DD) |
+| `due_date` | string |  | New due date (YYYY-MM-DD). Crunch doesn't keep a due date on drafts; it sets one from the payment terms on issue |
 | `issued_date` | string |  | New invoice date (YYYY-MM-DD) |
 | `items` | object[] |  | Replacement lines (all existing lines are replaced) |
 | `items[].description` | string | yes | What was sold, for example Consulting services |

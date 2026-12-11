@@ -338,7 +338,7 @@ func registerExpenses(c *Context) {
 		if !a.Raw {
 			mapFn = crunch.SummarizeExpense
 		}
-		return fetchPaged(ctx, cl, "/expenses", a.query(), a.PageArgs, a.ListArgs, "postingDate,desc", mapFn)
+		return fetchPaged(ctx, cl, "/expenses", a.query(), a.PageArgs, a.ListArgs, "date,desc", mapFn)
 	})
 
 	add(c, Def{
@@ -392,7 +392,7 @@ func registerExpenses(c *Context) {
 			}
 		}
 		if len(a.Attachments) > 0 {
-			if body["attachments"], err = attachmentsBody(c, a.Attachments, 0); err != nil {
+			if body["attachments"], err = attachmentsBody(ctx, c, a.Attachments, 0); err != nil {
 				return nil, err
 			}
 		}
@@ -532,7 +532,7 @@ func registerExpenses(c *Context) {
 				next = id + 1
 			}
 		}
-		files, err := attachmentsBody(c, a.Attachments, next)
+		files, err := attachmentsBody(ctx, c, a.Attachments, next)
 		if err != nil {
 			return nil, err
 		}

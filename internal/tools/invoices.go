@@ -20,26 +20,6 @@ type InvoiceItem struct {
 	LineType     string   `json:"line_type,omitempty" jsonschema:"Crunch's lineType (default S)"`
 }
 
-func (it InvoiceItem) body() Obj {
-	qty := it.Quantity
-	if qty == "" {
-		qty = "1"
-	}
-	lineType := it.LineType
-	if lineType == "" {
-		lineType = "S"
-	}
-	return Obj{"description": it.Description, "priceExclVat": it.PriceExclVAT, "quantity": qty, "vatRate": it.VATRate, "lineType": lineType}
-}
-
-func itemsBody(items []InvoiceItem) []Obj {
-	out := make([]Obj, len(items))
-	for i, it := range items {
-		out[i] = it.body()
-	}
-	return out
-}
-
 type listInvoicesArgs struct {
 	ClientID *int64 `json:"client_id,omitempty" jsonschema:"Only this client's invoices (see crunch_list_clients)"`
 	Status   string `json:"status,omitempty" jsonschema:"Only invoices with this status, as shown in the status field (for example DRAFT); fetches all pages and filters them here"`
@@ -87,7 +67,7 @@ type downloadInvoiceAttachmentArgs struct {
 type createInvoiceArgs struct {
 	ClientID         int64          `json:"client_id" jsonschema:"Customer to invoice (see crunch_list_clients; create one with crunch_create_client)"`
 	IssuedDate       Date           `json:"issued_date" jsonschema:"Invoice date (YYYY-MM-DD)"`
-	DueDate          Date           `json:"due_date,omitempty" jsonschema:"Due date (YYYY-MM-DD); worked out from the payment terms when omitted"`
+	DueDate          Date           `json:"due_date,omitempty" jsonschema:"Due date (YYYY-MM-DD). Crunch doesn't keep a due date on drafts: it sets one from the payment terms when the invoice is issued, so use payment_terms_days to control it"`
 	Items            []InvoiceItem  `json:"items" jsonschema:"Invoice lines"`
 	BankAccountID    *int64         `json:"bank_account_id,omitempty" jsonschema:"Bank account the customer should pay into, shown on the invoice (see crunch_list_bank_accounts)"`
 	PaymentTermsDays *int           `json:"payment_terms_days,omitempty" jsonschema:"Payment terms in days, for example 28"`
@@ -104,7 +84,7 @@ type updateInvoiceArgs struct {
 	InvoiceID        int64          `json:"invoice_id" jsonschema:"Invoice ID (see crunch_list_invoices)"`
 	ClientID         *int64         `json:"client_id,omitempty" jsonschema:"Move the invoice to this customer"`
 	IssuedDate       Date           `json:"issued_date,omitempty" jsonschema:"New invoice date (YYYY-MM-DD)"`
-	DueDate          Date           `json:"due_date,omitempty" jsonschema:"New due date (YYYY-MM-DD)"`
+	DueDate          Date           `json:"due_date,omitempty" jsonschema:"New due date (YYYY-MM-DD). Crunch doesn't keep a due date on drafts; it sets one from the payment terms on issue"`
 	Items            []InvoiceItem  `json:"items,omitempty" jsonschema:"Replacement lines (all existing lines are replaced)"`
 	BankAccountID    *int64         `json:"bank_account_id,omitempty" jsonschema:"Bank account shown on the invoice"`
 	PaymentTermsDays *int           `json:"payment_terms_days,omitempty" jsonschema:"Payment terms in days"`
@@ -163,7 +143,8 @@ func summarizeInvoiceFull(i Obj) Obj {
 		"items": mapItems(crunch.List(i, "items"), func(it Obj) Obj {
 			return crunch.Compact(Obj{
 				"id": crunch.ID(it, "id"), "description": crunch.Str(it, "description"), "quantity": crunch.Get(it, "quantity"),
-				"price_excl_vat": crunch.Money(it, "priceExclVat"), "vat_rate": crunch.Str(it, "vatRate"), "amount": crunch.Money(it, "amount"),
+				"price_excl_vat": crunch.Money(it, "rate"), "net": crunch.Money(it, "priceExclVat"), "vat": crunch.Money(it, "vatAmountCharged"),
+				"vat_rate": crunch.Str(it, "vatRate"), "amount": crunch.Money(it, "amount"),
 			})
 		}),
 		"payments": mapItems(crunch.List(i, "payments"), func(p Obj) Obj {
@@ -325,7 +306,8 @@ func registerInvoices(c *Context) {
 	add(c, Def{
 		Toolset: "invoices", Name: "crunch_create_invoice", Title: "Create invoice",
 		Description: "Create a draft sales invoice for a client: date, lines (description, unit price excluding VAT, quantity, VAT rate), payment terms and the bank account to be paid into. " +
-			"Crunch's API only supports GBP. The invoice stays a draft until crunch_issue_invoice. Look up the client (crunch_list_clients), VAT rates (crunch_list_vat_types for=invoices) and bank account first.",
+			"Each line's net, VAT and gross, and the invoice totals, are worked out here from the unit price, quantity and the VAT rate's percentage. " +
+			"Crunch's API only supports GBP. The invoice stays a draft until crunch_issue_invoice; Crunch sets the due date (from the payment terms) and the VAT due only when it is issued, so drafts show neither. Look up the client (crunch_list_clients), VAT rates (crunch_list_vat_types for=invoices) and bank account first.",
 		Gate:  Write,
 		Enums: map[string][]string{"line_item_type": {"SIMPLE", "DETAILED"}},
 	}, func(ctx context.Context, a createInvoiceArgs) (any, error) {
@@ -345,14 +327,21 @@ func registerInvoices(c *Context) {
 		if lineType == "" {
 			lineType = "SIMPLE"
 		}
+		items, totals, err := invoiceItemsBody(ctx, cl, a.Items)
+		if err != nil {
+			return nil, err
+		}
 		body := set(Obj{
 			"customer":     Obj{"id": a.ClientID},
 			"currency":     "POUND_STERLING",
 			"issuedDate":   a.IssuedDate,
 			"lineItemType": lineType,
-			"items":        itemsBody(a.Items),
+			"items":        items,
 			"attachments":  []Obj{},
 		}, "dueDate", a.DueDate, "bankAccount", ref(a.BankAccountID), "reference", a.Reference, "purchaseOrder", a.PurchaseOrder)
+		for k, v := range totals {
+			body[k] = v
+		}
 		if terms := set(Obj{}, "days", a.PaymentTermsDays, "sendReminders", a.SendReminders); len(terms) > 0 {
 			body["payment"] = Obj{"paymentTerms": terms}
 		}
@@ -360,7 +349,7 @@ func registerInvoices(c *Context) {
 			body["note"] = Obj{"text": a.Note}
 		}
 		if len(a.Attachments) > 0 {
-			files, err := attachmentsBody(c, a.Attachments, 0)
+			files, err := attachmentsBody(ctx, c, a.Attachments, 0)
 			if err != nil {
 				return nil, err
 			}
@@ -390,7 +379,14 @@ func registerInvoices(c *Context) {
 		}
 		patch := set(Obj{}, "customer", ref(a.ClientID), "issuedDate", a.IssuedDate, "dueDate", a.DueDate, "bankAccount", ref(a.BankAccountID))
 		if len(a.Items) > 0 {
-			patch["items"] = itemsBody(a.Items)
+			items, totals, err := invoiceItemsBody(ctx, cl, a.Items)
+			if err != nil {
+				return nil, err
+			}
+			patch["items"] = items
+			for k, v := range totals {
+				patch[k] = v
+			}
 		}
 		if a.Reference != nil {
 			patch["reference"] = *a.Reference
@@ -541,7 +537,7 @@ func registerInvoices(c *Context) {
 				next = id + 1
 			}
 		}
-		files, err := attachmentsBody(c, a.Attachments, next)
+		files, err := attachmentsBody(ctx, c, a.Attachments, next)
 		if err != nil {
 			return nil, err
 		}
