@@ -6,6 +6,10 @@ For crunch-mcp, the "public API" is the set of tool names, their arguments, the 
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-12
+
+A patch release with an MCP Go SDK fix for integer arguments. crunch-mcp still has 74 tools (40 read, 24 write, 9 delete and 1 email) and 6 prompts.
+
 ### Fixed
 
 - Integer arguments written as `3.0` or `1e2` are accepted again. Updated the official MCP Go SDK to 1.9.1, which fixes this regression from 1.9.0.
@@ -222,7 +226,8 @@ First release. It hasn't yet been tested against a live Crunch account, so expec
 - Multi-arch distroless Docker image (`linux/amd64`, `linux/arm64`) published to GHCR on each release, with SBOM and provenance attestation.
 - Documentation, including a tool reference generated from the code.
 
-[Unreleased]: https://github.com/mattoddie/crunch-mcp/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/mattoddie/crunch-mcp/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/mattoddie/crunch-mcp/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/mattoddie/crunch-mcp/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/mattoddie/crunch-mcp/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/mattoddie/crunch-mcp/compare/v0.7.0...v0.7.1
