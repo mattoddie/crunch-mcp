@@ -6,6 +6,10 @@ For crunch-mcp, the "public API" is the set of tool names, their arguments, the 
 
 ## [Unreleased]
 
+### Fixed
+
+- Integer arguments written as `3.0` or `1e2` are accepted again. Updated the official MCP Go SDK to 1.9.1, which fixes this regression from 1.9.0.
+
 ## [0.8.0] - 2026-12-11
 
 Invoices now carry correct amounts, expense lists work again, attachments can come from a SharePoint or OneDrive link, and the build picks up Go 1.27.5's security fixes. crunch-mcp still has 74 tools (40 read, 24 write, 9 delete and 1 email) and 6 prompts.
