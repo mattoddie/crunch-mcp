@@ -6,6 +6,15 @@ For crunch-mcp, the "public API" is the set of tool names, their arguments, the 
 
 ## [Unreleased]
 
+### Added
+
+- Issuing an invoice and the nine delete and remove-payment tools ask you to confirm through your MCP client (elicitation) before going ahead, showing the record from Crunch: the invoice number, customer, total and due date, or the record's name and amount. Declining changes nothing. The answer only counts for that exact call and expires after 10 minutes. It works over stdio, and over HTTP for clients on MCP protocol 2026-07-28 or later. Dry runs never ask.
+- The audit log records `asked_user` for a call that asked you to confirm.
+
+### Changed
+
+- **Breaking:** where the client can't ask you (no elicitation support, or an older client over HTTP), `crunch_issue_invoice`, `crunch_delete_invoice`, `crunch_remove_invoice_payment`, `crunch_delete_expense`, `crunch_remove_expense_payment`, `crunch_delete_client`, `crunch_delete_supplier`, `crunch_delete_bank_account`, `crunch_delete_credit_card` and `crunch_delete_recurring_expense` now need `confirm: true`.
+
 ## [0.8.1] - 2026-12-12
 
 A patch release with an MCP Go SDK fix for integer arguments. crunch-mcp still has 74 tools (40 read, 24 write, 9 delete and 1 email) and 6 prompts.

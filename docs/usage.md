@@ -140,7 +140,17 @@ The server includes six prompts. Each one is a ready-made, multi-step request th
 
 ## Making changes
 
-With `CRUNCH_ALLOW_WRITES=true` the assistant can change your books. The server tells the model to confirm amounts, dates and VAT treatment with you before creating or changing records, and before issuing an invoice. Good clients also ask before running tools marked *destructive*. It's still a good habit to ask for a plan first: *"What would you record? Don't do it yet."*, or for a [dry run](#previewing-changes-with-dry_run).
+With `CRUNCH_ALLOW_WRITES=true` the assistant can change your books. The server tells the model to confirm amounts, dates and VAT treatment with you before creating or changing records, and asks you itself before anything final (see below). Good clients also ask before running tools marked *destructive*. It's still a good habit to ask for a plan first: *"What would you record? Don't do it yet."*, or for a [dry run](#previewing-changes-with-dry_run).
+
+### Confirming final changes
+
+Issuing an invoice is final, and deletes can't be undone. So `crunch_issue_invoice` and the delete and remove-payment tools (`crunch_delete_invoice`, `crunch_remove_invoice_payment`, `crunch_delete_expense`, `crunch_remove_expense_payment`, `crunch_delete_client`, `crunch_delete_supplier`, `crunch_delete_bank_account`, `crunch_delete_credit_card` and `crunch_delete_recurring_expense`) ask you before going ahead. Your MCP client shows the question, built from the record in Crunch:
+
+> Issue invoice draft 500 to Example Customer Ltd for 1200.00, due 2027-01-17? Issuing is final: mistakes need a credit note.
+
+Tick the box and accept to go ahead. Declining or dismissing it changes nothing, and the model is told not to try again unless you ask. The answer only counts for that exact call: if the model changes the arguments, you're asked again.
+
+This uses MCP *elicitation*. It works over stdio with clients that support elicitation, and over HTTP with clients on MCP protocol version 2026-07-28 or later. Older clients over HTTP can't be asked, because the server answers each HTTP request on its own. Where the client can't ask, these tools need `confirm: true` instead, which the model should only pass once you've agreed.
 
 ### Previewing changes with `dry_run`
 
