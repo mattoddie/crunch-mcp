@@ -298,3 +298,20 @@ func TestAttachmentURLHosts(t *testing.T) {
 		}
 	}
 }
+
+func TestStatelessHTTPFollowsTransport(t *testing.T) {
+	cfg, err := Load(MapEnv(map[string]string{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Tools.StatelessHTTP {
+		t.Error("stdio marked as stateless HTTP")
+	}
+	cfg, err = Load(MapEnv(map[string]string{"MCP_TRANSPORT": "http", "MCP_AUTH_TOKEN": strings.Repeat("t", 16)}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Tools.StatelessHTTP {
+		t.Error("http not marked as stateless HTTP")
+	}
+}

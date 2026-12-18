@@ -156,7 +156,7 @@ Each line is one call of a write, delete or email tool, or of `crunch_api_reques
 | `arguments` | The arguments. Anything named like a token, secret or password is `[redacted]`, and file contents and other long values are shortened, so the log doesn't hold copies of receipts. |
 | `requests` | The requests that change something that were actually sent to Crunch: method, path and HTTP status (left out if no response arrived). Reads aren't listed, and nothing from the responses is logged. |
 | `previewed` | For a dry run, the request that was previewed and not sent. |
-| `outcome` | `ok` or `error`. |
+| `outcome` | `ok`, `error`, or `asked_user` when the tool asked you to confirm and the client calls back with your answer (that call gets its own entry). With clients on protocol versions before 2026-07-28 the question and answer happen inside one call, which gets a single entry. |
 | `error` | The error message, when `outcome` is `error`. |
 
 The server checks at startup that it can write to the file, and refuses to start if the directory doesn't exist or isn't writable. A write that fails later doesn't stop the tool call: the server logs one warning to standard error and carries on. The file is opened for each entry, so it can be rotated by moving it away; the next entry creates a new one.

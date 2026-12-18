@@ -47,6 +47,8 @@ type Context struct {
 	// over the definitions (probe), so descriptions can mention only tools that exist.
 	available map[string]bool
 	probe     bool
+	// confirm signs the request state of confirmation questions (see confirm.go).
+	confirm *confirmState
 }
 
 // ifTool returns text when the named tool is registered under the current settings and ""
@@ -239,6 +241,17 @@ func textResult(v any) *mcp.CallToolResult {
 
 // add registers a tool if its toolset and gate are enabled.
 func add[In any](c *Context, d Def, h func(ctx context.Context, in In) (any, error)) {
+	register(c, d, nil, h)
+}
+
+// addConfirmed registers a tool that asks the user to confirm before it changes anything:
+// ask returns the question, describing what will happen. Clients that can't ask the user
+// must pass confirm: true instead. Dry runs never ask.
+func addConfirmed[In any](c *Context, d Def, ask func(ctx context.Context, in In) (string, error), h func(ctx context.Context, in In) (any, error)) {
+	register(c, d, ask, h)
+}
+
+func register[In any](c *Context, d Def, ask func(ctx context.Context, in In) (string, error), h func(ctx context.Context, in In) (any, error)) {
 	if !c.enabled(d.Toolset, d.Gate) {
 		return
 	}
@@ -271,14 +284,24 @@ func add[In any](c *Context, d Def, h func(ctx context.Context, in In) (any, err
 		}
 		c.guarded[d.Name] = guard{}
 	}
+	if ask != nil {
+		addConfirmArg(schema)
+		d.Description += confirmDescription
+	}
 	tool := &mcp.Tool{Name: d.Name, Title: d.Title, Description: d.Description, Annotations: ann, InputSchema: schema}
-	mcp.AddTool(c.Server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(c.Server, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
+		if ask != nil {
+			res, proceed := c.confirmStep(ctx, d, req, func(ctx context.Context) (string, error) { return ask(ctx, in) })
+			if !proceed {
+				return res, nil, nil
+			}
+		}
 		out, err := h(ctx, in)
 		if guarded {
 			out, err = dryRunResult(ctx, out, err)
 		}
 		if err != nil {
-			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Error: " + err.Error()}}, IsError: true}, nil, nil
+			return errorResult(err), nil, nil
 		}
 		return textResult(out), nil, nil
 	})

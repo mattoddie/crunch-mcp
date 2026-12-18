@@ -414,10 +414,18 @@ func registerInvoices(c *Context) {
 		return summarizeInvoiceFull(updated), nil
 	})
 
-	add(c, Def{
+	addConfirmed(c, Def{
 		Toolset: "invoices", Name: "crunch_issue_invoice", Title: "Issue invoice",
 		Description: "Issue a draft sales invoice: it gets its invoice number and is posted to your accounts. This is final (correct mistakes afterwards with a credit note in Crunch). It does not email the customer" + c.ifTool("crunch_email_invoice", "; use crunch_email_invoice for that") + ".",
 		Gate:        Write, Destructive: boolPtr(true),
+	}, func(ctx context.Context, a invoiceIDArgs) (string, error) {
+		i, err := getInvoice(ctx, a.InvoiceID)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Issue invoice %s%s%s%s%s? Issuing is final: mistakes need a credit note.",
+			firstNonEmpty(crunch.Str(i, "invoiceNumber"), fmt.Sprintf("draft %d", a.InvoiceID)), prefixed(" to ", crunch.Str(i, "customer", "name")),
+			prefixed(" for ", amount(i, "grossAmount")), currencySuffix(i), prefixed(", due ", crunch.Str(i, "dueDate"))), nil
 	}, func(ctx context.Context, a invoiceIDArgs) (any, error) {
 		var issued Obj
 		if err := cl.Post(ctx, path("/invoices/%d/issue", a.InvoiceID), nil, nil, &issued); err != nil {
@@ -480,10 +488,22 @@ func registerInvoices(c *Context) {
 		return out, nil
 	})
 
-	add(c, Def{
+	addConfirmed(c, Def{
 		Toolset: "invoices", Name: "crunch_remove_invoice_payment", Title: "Remove invoice payment",
 		Description: "Remove a recorded customer payment from an invoice (for example one entered by mistake). Reconciled payments can't be removed.",
 		Gate:        Delete,
+	}, func(ctx context.Context, a removeInvoicePaymentArgs) (string, error) {
+		i, err := getInvoice(ctx, a.InvoiceID)
+		if err != nil {
+			return "", err
+		}
+		for _, p := range crunch.List(i, "payments") {
+			if crunch.ID(p, "id") == a.PaymentID {
+				return fmt.Sprintf("Remove the %s payment%s from invoice %s%s? The invoice will show that amount as owed again.",
+					amount(p, "amount"), prefixed(" dated ", crunch.Str(p, "date")), firstNonEmpty(crunch.Str(i, "invoiceNumber"), fmt.Sprint(a.InvoiceID)), prefixed(" to ", crunch.Str(i, "customer", "name"))), nil
+			}
+		}
+		return "", fmt.Errorf("invoice %d has no payment %d", a.InvoiceID, a.PaymentID)
 	}, func(ctx context.Context, a removeInvoicePaymentArgs) (any, error) {
 		current, err := getInvoice(ctx, a.InvoiceID)
 		if err != nil {
@@ -552,10 +572,17 @@ func registerInvoices(c *Context) {
 		return Obj{"invoice_id": a.InvoiceID, "attachments": summarizeInvoiceFull(updated)["attachments"]}, nil
 	})
 
-	add(c, Def{
+	addConfirmed(c, Def{
 		Toolset: "invoices", Name: "crunch_delete_invoice", Title: "Delete invoice",
 		Description: "Delete a sales invoice. Usually only drafts can be deleted (see `deletable` in crunch_get_invoice); issued invoices are corrected with credit notes in Crunch.",
 		Gate:        Delete,
+	}, func(ctx context.Context, a invoiceIDArgs) (string, error) {
+		i, err := getInvoice(ctx, a.InvoiceID)
+		if err != nil {
+			return "", err
+		}
+		return deleteQuestion("invoice", firstNonEmpty(crunch.Str(i, "invoiceNumber"), "draft"), a.InvoiceID,
+			prefixed(" to ", crunch.Str(i, "customer", "name"))+prefixed(" for ", amount(i, "grossAmount")+currencySuffix(i))), nil
 	}, func(ctx context.Context, a invoiceIDArgs) (any, error) {
 		if err := cl.Delete(ctx, path("/invoices/%d", a.InvoiceID), nil, nil); err != nil {
 			return nil, err

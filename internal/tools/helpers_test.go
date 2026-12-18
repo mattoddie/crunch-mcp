@@ -50,7 +50,25 @@ func newEnv(t *testing.T, opts ...config.Tools) *testEnv {
 	return &testEnv{t: t, mock: m, client: client, session: connect(t, client, o)}
 }
 
+// newEnvAnswering is newEnv with a client that answers every confirmation question with
+// answer, recording the questions in *asked.
+func newEnvAnswering(t *testing.T, answer *mcp.ElicitResult, asked *[]string) *testEnv {
+	t.Helper()
+	e := newEnv(t)
+	e.session.Close()
+	e.session = connectWith(t, e.client, config.AllTools(), &mcp.ClientOptions{ElicitationHandler: func(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+		*asked = append(*asked, req.Params.Message)
+		return answer, nil
+	}})
+	return e
+}
+
 func connect(t *testing.T, client *crunch.Client, o config.Tools) *mcp.ClientSession {
+	t.Helper()
+	return connectWith(t, client, o, nil)
+}
+
+func connectWith(t *testing.T, client *crunch.Client, o config.Tools, copts *mcp.ClientOptions) *mcp.ClientSession {
 	t.Helper()
 	server := NewServer(client, o, nil)
 	st, ct := mcp.NewInMemoryTransports()
@@ -58,7 +76,7 @@ func connect(t *testing.T, client *crunch.Client, o config.Tools) *mcp.ClientSes
 	if _, err := server.Connect(ctx, st, nil); err != nil {
 		t.Fatal(err)
 	}
-	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil).Connect(ctx, ct, nil)
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, copts).Connect(ctx, ct, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
