@@ -48,7 +48,7 @@ Ask about your business in plain English. The assistant picks from **74 tools** 
 - **🔑 Least-privilege login.** It logs in with Crunch's own OAuth 2.0 flow (with PKCE) and asks only for the scopes your settings need. Tokens never appear in tool output.
 - **🔄 Stays logged in.** Crunch rotates refresh tokens, and reusing an old one revokes your login. crunch-mcp saves each new token before using it and never refreshes twice at once, so it keeps working across restarts.
 - **✏️ Careful updates.** Changing an expense or invoice fetches the current record and changes only what you asked, so payments and attachments are never dropped by accident.
-- **✅ Asks before anything final.** Issuing an invoice and deleting records ask you directly through your MCP client, showing what will change, so the model can't go ahead on its own.
+- **✅ Asks before anything final.** Issuing an invoice and deleting records ask you directly through your MCP client, showing what will change, so with clients that support elicitation the model can't go ahead on its own.
 - **🔍 Preview and audit.** Every tool that changes something takes `dry_run: true` to show the request it would send, with a field-by-field diff for updates, without changing anything. `CRUNCH_AUDIT_LOG` records each change in a JSON Lines audit log.
 - **📎 Receipts and PDFs.** Attach receipts and timesheets, download receipts as images the assistant can read, and fetch invoice PDFs.
 - **🎛️ Tunable.** Expose only the toolsets you need, which keeps the model's context small and focused. List tools take `search`, `fields` and `limit` to fetch only what's needed.

@@ -150,7 +150,7 @@ Issuing an invoice is final, and deletes can't be undone. So `crunch_issue_invoi
 
 Tick the box and accept to go ahead. Declining or dismissing it changes nothing, and the model is told not to try again unless you ask. The answer only counts for that exact call: if the model changes the arguments, you're asked again.
 
-This uses MCP *elicitation*. It works over stdio with clients that support elicitation, and over HTTP with clients on MCP protocol version 2026-07-28 or later. Older clients over HTTP can't be asked, because the server answers each HTTP request on its own. Where the client can't ask, these tools need `confirm: true` instead, which the model should only pass once you've agreed.
+This uses MCP *elicitation*. It works over stdio with clients that support elicitation, and over HTTP with clients on MCP protocol version 2026-07-28 or later. Older clients over HTTP can't be asked, because the server answers each HTTP request on its own. Where the client can't ask, these tools need `confirm: true` instead, which the model should only pass once you've agreed. The raw API tool (`crunch_api_request`, in the opt-in `raw` toolset) never asks, so leave it off if you rely on confirmations.
 
 ### Previewing changes with `dry_run`
 

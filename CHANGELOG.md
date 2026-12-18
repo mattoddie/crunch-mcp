@@ -8,7 +8,7 @@ For crunch-mcp, the "public API" is the set of tool names, their arguments, the 
 
 ### Added
 
-- Issuing an invoice and the nine delete and remove-payment tools ask you to confirm through your MCP client (elicitation) before going ahead, showing the record from Crunch: the invoice number, customer, total and due date, or the record's name and amount. Declining changes nothing. The answer only counts for that exact call and expires after 10 minutes. It works over stdio, and over HTTP for clients on MCP protocol 2026-07-28 or later. Dry runs never ask.
+- Issuing an invoice and the nine delete and remove-payment tools ask you to confirm through your MCP client (elicitation) before going ahead, showing the record from Crunch: the invoice number, customer, total and due date, or the record's name and amount. Declining changes nothing. The answer only counts for that exact call and expires after 10 minutes. It works over stdio, and over HTTP for clients on MCP protocol 2026-07-28 or later. Dry runs never ask, and nor does the opt-in raw API tool.
 - The audit log records `asked_user` for a call that asked you to confirm.
 
 ### Changed
