@@ -36,7 +36,7 @@ func NewServer(client *crunch.Client, opts config.Tools, registered map[string]I
 	s := mcp.NewServer(&mcp.Implementation{Name: Name, Version: Version}, &mcp.ServerOptions{Instructions: instructions(opts)})
 	probe := &Context{Client: client, Tools: opts, available: map[string]bool{}, probe: true}
 	registerTools(probe)
-	c := &Context{Server: s, Client: client, Tools: opts, Registered: registered, guarded: map[string]guard{}, audit: newAuditLog(opts.AuditLog), available: probe.available}
+	c := &Context{Server: s, Client: client, Tools: opts, Registered: registered, guarded: map[string]guard{}, audit: newAuditLog(opts.AuditLog), available: probe.available, confirm: newConfirmState()}
 	s.AddReceivingMiddleware(c.guardMiddleware)
 	registerTools(c)
 	registerPrompts(s)

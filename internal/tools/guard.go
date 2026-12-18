@@ -143,7 +143,9 @@ func (l *auditLog) record(tool string, args map[string]any, call *crunch.Call, r
 	if p := call.Intercepted(); p != nil {
 		entry["previewed"] = Obj{"method": p.Method, "path": p.Path}
 	}
-	if tr, ok := res.(*mcp.CallToolResult); ok && tr != nil && tr.IsError {
+	if tr, ok := res.(*mcp.CallToolResult); ok && tr != nil && len(tr.InputRequests) > 0 {
+		entry["outcome"] = "asked_user"
+	} else if ok && tr != nil && tr.IsError {
 		msg := ""
 		if len(tr.Content) > 0 {
 			if t, ok := tr.Content[0].(*mcp.TextContent); ok {
