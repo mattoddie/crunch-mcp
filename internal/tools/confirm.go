@@ -23,6 +23,8 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/mattoddie/crunch-mcp/internal/crunch"
 )
 
 // confirmTTL is how long a question stays valid: an answer arriving later asks again.
@@ -37,6 +39,8 @@ const confirmKey = "confirm"
 const inputRequiredVersion = "2026-07-28"
 
 const confirmArgDescription = "Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change"
+
+const confirmDescription = " Asks the user to confirm first, showing what will change (or needs confirm: true when the client can't ask)."
 
 const declinedNote = "The user did not confirm, so nothing was changed. Don't try again unless they ask."
 
@@ -174,4 +178,51 @@ func (c *Context) confirmStep(ctx context.Context, d Def, req *mcp.CallToolReque
 
 func errorResult(err error) *mcp.CallToolResult {
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Error: " + err.Error()}}, IsError: true}
+}
+
+// fetch gets one Crunch record, for a confirmation question.
+func fetch(ctx context.Context, c *Context, p string) (Obj, error) {
+	var o Obj
+	return o, c.Client.Get(ctx, p, nil, &o)
+}
+
+// amount formats a money value for a question: 1200 → "1200.00", with the currency when
+// it isn't sterling.
+func amount(o Obj, field ...string) string {
+	n, ok := crunch.Num(o, field...)
+	if !ok {
+		return ""
+	}
+	return fmt.Sprintf("%.2f", n)
+}
+
+// named returns ` "name"` for a question, or "" when the record has no name.
+func named(name string) string {
+	if name == "" {
+		return ""
+	}
+	return fmt.Sprintf(" %q", name)
+}
+
+// deleteQuestion asks to delete a record, naming it.
+func deleteQuestion(kind, name string, id any, extra string) string {
+	return fmt.Sprintf("Delete the %s%s (id %v)%s? This can't be undone.", kind, named(name), id, extra)
+}
+
+// currencySuffix is " EUR" (the record's currency) for anything but sterling.
+func currencySuffix(o Obj) string {
+	cur := crunch.Str(o, "currency")
+	if cur == "" || cur == "POUND_STERLING" {
+		return ""
+	}
+	return " " + cur
+}
+
+// prefixed returns prefix+s, or "" when s is empty, so questions read well when a record
+// lacks a field.
+func prefixed(prefix, s string) string {
+	if s == "" {
+		return ""
+	}
+	return prefix + s
 }

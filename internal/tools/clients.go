@@ -121,10 +121,16 @@ func registerClients(c *Context) {
 		return out, cl.Put(ctx, p, nil, pinID(merge(merged, a.Extra), a.ClientID), &out)
 	})
 
-	add(c, Def{
+	addConfirmed(c, Def{
 		Toolset: "clients", Name: "crunch_delete_client", Title: "Delete client",
 		Description: "Delete a client (customer). Crunch refuses if the client has invoices.",
 		Gate:        Delete,
+	}, func(ctx context.Context, a clientIDArgs) (string, error) {
+		o, err := fetch(ctx, c, path("/clients/%d", a.ClientID))
+		if err != nil {
+			return "", err
+		}
+		return deleteQuestion("client", crunch.Str(o, "name"), a.ClientID, ""), nil
 	}, func(ctx context.Context, a clientIDArgs) (any, error) {
 		if err := cl.Delete(ctx, path("/clients/%d", a.ClientID), nil, nil); err != nil {
 			return nil, err

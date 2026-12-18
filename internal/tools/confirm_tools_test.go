@@ -1,0 +1,152 @@
+package tools
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/mattoddie/crunch-mcp/internal/config"
+	"github.com/mattoddie/crunch-mcp/internal/crunch/crunchtest"
+)
+
+var draftInvoice = Obj{
+	"id": 500, "status": "DRAFT", "customer": Obj{"id": 4, "name": "Example Customer Ltd"},
+	"grossAmount": 1200, "currency": "POUND_STERLING", "issuedDate": "2026-12-18", "dueDate": "2027-01-17",
+	"payments": []any{Obj{"id": 3, "date": "2026-12-20", "amount": 100}},
+}
+
+func TestIssueInvoiceAsksWithDetails(t *testing.T) {
+	for _, tc := range []struct {
+		answer *mcp.ElicitResult
+		issued bool
+	}{{accept(true), true}, {&mcp.ElicitResult{Action: "decline"}, false}} {
+		var asked []string
+		env := newEnvAnswering(t, tc.answer, &asked)
+		env.mock.On("GET", "/invoices/500", crunchtest.JSON(draftInvoice))
+		env.mock.On("POST", "/invoices/500/issue", crunchtest.JSON(Obj{"id": 500, "status": "ISSUED"}))
+		res := env.raw("crunch_issue_invoice", map[string]any{"invoice_id": 500})
+		if res.IsError {
+			t.Fatalf("error: %v", res.Content)
+		}
+		if len(asked) != 1 || !strings.Contains(asked[0], "Example Customer Ltd") || !strings.Contains(asked[0], "1200.00") || !strings.Contains(asked[0], "2027-01-17") {
+			t.Fatalf("question %q", asked)
+		}
+		if got := env.mock.Last("POST") != nil; got != tc.issued {
+			t.Fatalf("%s: issued = %v", tc.answer.Action, got)
+		}
+	}
+}
+
+func TestIssueInvoiceUnknownID(t *testing.T) {
+	var asked []string
+	env := newEnvAnswering(t, accept(true), &asked)
+	res := env.raw("crunch_issue_invoice", map[string]any{"invoice_id": 999})
+	if !res.IsError {
+		t.Fatal("unknown invoice: want an error")
+	}
+	if len(asked) != 0 || env.mock.Last("POST") != nil {
+		t.Fatalf("asked %q, posted %v", asked, env.mock.Last("POST"))
+	}
+}
+
+func TestDeleteToolsAsk(t *testing.T) {
+	expense := Obj{"id": 600, "postingDate": "2026-12-01", "supplier": Obj{"companyName": "Example Supplies"}, "amount": Obj{"grossAmount": 42.5},
+		"supplierPayments": []any{Obj{"id": 4, "date": "2026-12-02", "amount": 42.5}}}
+	for _, tc := range []struct {
+		tool, get string
+		record    Obj
+		args      map[string]any
+		method    string // the request that changes something
+		want      string // in the question
+	}{
+		{"crunch_delete_invoice", "/invoices/500", draftInvoice, map[string]any{"invoice_id": 500}, "DELETE", "Example Customer Ltd"},
+		{"crunch_remove_invoice_payment", "/invoices/500", draftInvoice, map[string]any{"invoice_id": 500, "payment_id": 3}, "PUT", "100.00"},
+		{"crunch_delete_expense", "/expenses/600", expense, map[string]any{"expense_id": 600}, "DELETE", "Example Supplies"},
+		{"crunch_remove_expense_payment", "/expenses/600", expense, map[string]any{"expense_id": 600, "payment_id": 4}, "PUT", "42.50"},
+		{"crunch_delete_client", "/clients/4", Obj{"id": 4, "name": "Example Customer Ltd"}, map[string]any{"client_id": 4}, "DELETE", "Example Customer Ltd"},
+		{"crunch_delete_supplier", "/expenses/suppliers/5", Obj{"id": 5, "companyName": "Example Supplies"}, map[string]any{"supplier_id": 5}, "DELETE", "Example Supplies"},
+		{"crunch_delete_bank_account", "/banking/bank-accounts/6", Obj{"id": 6, "displayName": "Example Current"}, map[string]any{"bank_account_id": 6}, "DELETE", "Example Current"},
+		{"crunch_delete_credit_card", "/banking/credit-cards/7", Obj{"id": 7, "displayName": "Example Card"}, map[string]any{"credit_card_id": 7}, "DELETE", "Example Card"},
+		{"crunch_delete_recurring_expense", "/expenses/recurring-expenses/8", Obj{"id": 8, "supplier": Obj{"companyName": "Example Supplies"}}, map[string]any{"recurring_expense_id": 8}, "DELETE", "Example Supplies"},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			for _, answer := range []*mcp.ElicitResult{{Action: "decline"}, accept(true)} {
+				var asked []string
+				env := newEnvAnswering(t, answer, &asked)
+				env.mock.On("GET", tc.get, crunchtest.JSON(tc.record))
+				env.mock.On("PUT", tc.get, crunchtest.JSON(tc.record))
+				res := env.raw(tc.tool, tc.args)
+				if res.IsError {
+					t.Fatalf("%s: error: %v", answer.Action, res.Content[0].(*mcp.TextContent).Text)
+				}
+				if len(asked) != 1 || !strings.Contains(asked[0], tc.want) {
+					t.Fatalf("question %q, want it to mention %q", asked, tc.want)
+				}
+				changes := 0
+				for _, r := range env.mock.Requests() {
+					if r.Method == tc.method {
+						changes++
+					}
+				}
+				want := 0
+				if answer.Action == "accept" {
+					want = 1
+				}
+				if changes != want {
+					t.Fatalf("%s: %d %s requests, want %d", answer.Action, changes, tc.method, want)
+				}
+			}
+		})
+	}
+}
+
+var confirmedTools = []string{
+	"crunch_issue_invoice", "crunch_delete_invoice", "crunch_remove_invoice_payment", "crunch_delete_expense", "crunch_remove_expense_payment",
+	"crunch_delete_client", "crunch_delete_supplier", "crunch_delete_bank_account", "crunch_delete_credit_card", "crunch_delete_recurring_expense",
+}
+
+func TestConfirmedToolsSayTheyAsk(t *testing.T) {
+	env := newEnv(t)
+	res, err := env.session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{}
+	for _, n := range confirmedTools {
+		want[n] = true
+	}
+	found := 0
+	for _, tool := range res.Tools {
+		props, _ := tool.InputSchema.(map[string]any)["properties"].(map[string]any)
+		_, hasConfirm := props["confirm"]
+		says := strings.Contains(tool.Description, "Asks the user to confirm")
+		if want[tool.Name] {
+			found++
+			if !hasConfirm || !says {
+				t.Errorf("%s: confirm argument %v, description says it asks %v", tool.Name, hasConfirm, says)
+			}
+		} else if hasConfirm || says {
+			t.Errorf("%s: not a confirmed tool, but has confirm %v / says it asks %v", tool.Name, hasConfirm, says)
+		}
+	}
+	if found != len(confirmedTools) {
+		t.Errorf("found %d of %d confirmed tools", found, len(confirmedTools))
+	}
+	if !strings.Contains(instructions(config.AllTools()), "ask the user to confirm") {
+		t.Error("instructions don't mention the confirmations")
+	}
+}
+
+func TestRemoveExpensePaymentChecksArgsBeforeAsking(t *testing.T) {
+	for _, args := range []map[string]any{{"expense_id": 600}, {"expense_id": 600, "payment_id": 4, "all": true}} {
+		var asked []string
+		env := newEnvAnswering(t, accept(true), &asked)
+		env.mock.On("GET", "/expenses/600", crunchtest.JSON(Obj{"id": 600, "supplierPayments": []any{Obj{"id": 4, "amount": 1}}}))
+		res := env.raw("crunch_remove_expense_payment", args)
+		if !res.IsError || len(asked) != 0 {
+			t.Errorf("%v: error %v, asked %q", args, res.IsError, asked)
+		}
+	}
+}

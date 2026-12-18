@@ -286,6 +286,7 @@ func register[In any](c *Context, d Def, ask func(ctx context.Context, in In) (s
 	}
 	if ask != nil {
 		addConfirmArg(schema)
+		d.Description += confirmDescription
 	}
 	tool := &mcp.Tool{Name: d.Name, Title: d.Title, Description: d.Description, Annotations: ann, InputSchema: schema}
 	mcp.AddTool(c.Server, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
