@@ -13,9 +13,9 @@ An open-source [Model Context Protocol](https://modelcontextprotocol.io) server 
 [![Container image](https://img.shields.io/badge/ghcr.io-mattoddie%2Fcrunch--mcp-2496ED?logo=docker&logoColor=white)](https://github.com/mattoddie/crunch-mcp/pkgs/container/crunch-mcp)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-**[crunch-mcp.mattoddie.dev](https://crunch-mcp.mattoddie.dev)**
+**[mcp.mattoddie.dev/crunch](https://mcp.mattoddie.dev/crunch/)**
 
-[Quick start](#quick-start) · [Documentation](https://crunch-mcp.mattoddie.dev/docs/) · [Tool reference](docs/tools.md) · [Contributing](CONTRIBUTING.md)
+[Quick start](#quick-start) · [Documentation](https://mcp.mattoddie.dev/crunch/docs/) · [Tool reference](docs/tools.md) · [Contributing](CONTRIBUTING.md)
 
 <a href="https://www.youtube.com/watch?v=ISgYne8ItR8"><img src="docs/assets/trailer.jpg" alt="Watch the crunch-mcp trailer on YouTube (2:14)" width="640"></a>
 
@@ -147,7 +147,7 @@ See the **[tool reference](docs/tools.md)** for every tool and argument. Ready-m
 
 ## Documentation
 
-The docs are also published at **[crunch-mcp.mattoddie.dev/docs](https://crunch-mcp.mattoddie.dev/docs/)**, with search.
+The docs are also published at **[mcp.mattoddie.dev/crunch/docs](https://mcp.mattoddie.dev/crunch/docs/)**, with search.
 
 | | |
 |---|---|

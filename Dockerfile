@@ -24,7 +24,7 @@ FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c86
 LABEL org.opencontainers.image.title="crunch-mcp" \
       org.opencontainers.image.description="MCP server for Crunch Accounting" \
       org.opencontainers.image.source="https://github.com/mattoddie/crunch-mcp" \
-      org.opencontainers.image.documentation="https://crunch-mcp.mattoddie.dev/docs/" \
+      org.opencontainers.image.documentation="https://mcp.mattoddie.dev/crunch/docs/" \
       org.opencontainers.image.licenses="MIT" \
       io.modelcontextprotocol.server.name="io.github.mattoddie/crunch-mcp"
 COPY --from=build /out/crunch-mcp /crunch-mcp

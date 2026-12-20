@@ -7,5 +7,5 @@ contact_links:
     url: https://github.com/mattoddie/crunch-mcp/security/advisories/new
     about: Please report vulnerabilities privately, not as a public issue.
   - name: 📖 Documentation
-    url: https://crunch-mcp.mattoddie.dev/docs/
+    url: https://mcp.mattoddie.dev/crunch/docs/
     about: Setup, configuration, troubleshooting and the full tool reference.
