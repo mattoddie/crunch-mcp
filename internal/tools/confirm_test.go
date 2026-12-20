@@ -337,7 +337,34 @@ func TestConfirmAuditsQuestion(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-	if len(lines) != 2 || !strings.Contains(lines[0], `"outcome":"asked_user"`) || !strings.Contains(lines[1], `"outcome":"ok"`) {
+	if len(lines) != 2 || !strings.Contains(lines[0], `"outcome":"asked_user"`) || !strings.Contains(lines[1], `"outcome":"declined"`) {
 		t.Fatalf("audit log:\n%s", b)
+	}
+}
+
+func TestConfirmAuditsWhoConfirmed(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		answer *mcp.ElicitResult // nil: the client can't ask
+		args   map[string]any
+		want   string
+	}{
+		{"user", accept(true), map[string]any{"id": 7}, `"confirmed_by":"user"`},
+		{"argument", nil, map[string]any{"id": 7, "confirm": true}, `"confirmed_by":"argument"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "audit.log")
+			f := newConfirmFixture(t, tc.answer, path)
+			f.call(t, tc.args)
+			b, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+			last := lines[len(lines)-1]
+			if !strings.Contains(last, `"outcome":"ok"`) || !strings.Contains(last, tc.want) {
+				t.Fatalf("audit log:\n%s", b)
+			}
+		})
 	}
 }

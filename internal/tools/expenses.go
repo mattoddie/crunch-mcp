@@ -533,6 +533,9 @@ func registerExpenses(c *Context) {
 		if err != nil {
 			return nil, err
 		}
+		if err := stillAsConfirmed(ctx, "expense", current); err != nil {
+			return nil, err
+		}
 		removed, keep, err := a.split(current)
 		if err != nil {
 			return nil, err

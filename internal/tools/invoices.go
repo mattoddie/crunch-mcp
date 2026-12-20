@@ -508,6 +508,9 @@ func registerInvoices(c *Context) {
 		if err != nil {
 			return nil, err
 		}
+		if err := stillAsConfirmed(ctx, "invoice", current); err != nil {
+			return nil, err
+		}
 		removed, keep, err := invoicePaymentToRemove(current, a)
 		if err != nil {
 			return nil, err

@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -209,5 +210,26 @@ func TestConfirmQuestionWording(t *testing.T) {
 				t.Fatalf("question %q, want it to start %q", asked, tc.want)
 			}
 		})
+	}
+}
+
+func TestRemovePaymentRefusesIfChangedAfterYes(t *testing.T) {
+	expense := Obj{"id": 600, "supplierPayments": []any{Obj{"id": 4, "amount": 1}}}
+	later := Obj{"id": 600, "supplierPayments": []any{Obj{"id": 4, "amount": 1}, Obj{"id": 5, "amount": 2}}}
+	var asked []string
+	env := newEnvAnswering(t, accept(true), &asked)
+	var gets atomic.Int32
+	env.mock.On("GET", "/expenses/600", func(crunchtest.Request, []string) (int, any) {
+		if gets.Add(1) <= 2 { // the question, and the check of the answer, see one payment
+			return 200, expense
+		}
+		return 200, later // a second payment arrives just before the change
+	})
+	res := env.raw("crunch_remove_expense_payment", map[string]any{"expense_id": 600, "all": true})
+	if !res.IsError || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "changed after the user confirmed") {
+		t.Fatalf("want a refusal, got %v", res.Content)
+	}
+	if env.mock.Last("PUT") != nil {
+		t.Fatal("removed payments from a record the user didn't see")
 	}
 }

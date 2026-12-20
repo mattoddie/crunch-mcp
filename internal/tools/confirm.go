@@ -10,6 +10,7 @@ package tools
 // Clients that can't be asked must pass confirm: true instead.
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -56,6 +57,10 @@ type question struct {
 }
 
 // digest identifies the question and the record as they were when the user was asked.
+// It covers the whole record, which only works because Crunch returns the same JSON for
+// an unchanged record: checked against the live API (invoices and expenses, attachments
+// included, which carry a file name but no signed link), with no timestamps or
+// per-request values. A field like that would make every yes fail and ask again.
 func (q question) digest() []byte {
 	h := sha256.New()
 	h.Write([]byte(q.Text))
@@ -178,18 +183,43 @@ func addConfirmArg(s *jsonschema.Schema) {
 	s.Properties[confirmKey] = &jsonschema.Schema{Type: "boolean", Description: confirmArgDescription}
 }
 
+// confirmedKey is the context key under which a handler finds the question the user
+// said yes to (see stillAsConfirmed).
+type confirmedKey struct{}
+
+// stillAsConfirmed refuses a change when the user said yes to a question about a record
+// that has changed since: for handlers that fetch the record again before changing it.
+func stillAsConfirmed(ctx context.Context, kind string, current any) error {
+	confirmed, ok := ctx.Value(confirmedKey{}).(question)
+	if !ok {
+		return nil
+	}
+	if !bytes.Equal(recordJSON(confirmed.Record), recordJSON(current)) {
+		return fmt.Errorf("the %s changed after the user confirmed, so nothing was changed. Call the tool again to ask them about it as it is now", kind)
+	}
+	return nil
+}
+
+func recordJSON(v any) []byte {
+	b, _ := json.Marshal(v)
+	return b
+}
+
 // confirmStep decides what a confirmed tool does with this call. proceed means run the
-// handler; otherwise res is the result to return (the question, the refusal or the error).
-func (c *Context) confirmStep(ctx context.Context, d Def, req *mcp.CallToolRequest, ask func(context.Context) (question, error)) (res *mcp.CallToolResult, proceed bool) {
+// handler, with ctx (which carries the confirmed question, if any); otherwise res is the
+// result to return (the question, the refusal or the error).
+func (c *Context) confirmStep(ctx context.Context, d Def, req *mcp.CallToolRequest, ask func(context.Context) (question, error)) (_ context.Context, res *mcp.CallToolResult, proceed bool) {
 	args := parseArgs(req.Params.Arguments)
 	if args["dry_run"] == true {
-		return nil, true
+		return ctx, nil, true
 	}
+	call := crunch.CallFrom(ctx)
 	if !c.canElicit(req) {
 		if args[confirmKey] == true {
-			return nil, true
+			call.SetConfirmation("argument")
+			return ctx, nil, true
 		}
-		return errorResult(fmt.Errorf("%s needs the user's confirmation, and this client can't ask them. Tell the user exactly what will happen, and call again with confirm: true only once they agree", lowerFirst(firstNonEmpty(d.Title, d.Name)))), false
+		return ctx, errorResult(fmt.Errorf("%s needs the user's confirmation, and this client can't ask them. Tell the user exactly what will happen, and call again with confirm: true only once they agree", lowerFirst(firstNonEmpty(d.Title, d.Name)))), false
 	}
 	answer, answered := req.Params.InputResponses[confirmKey].(*mcp.ElicitResult)
 	if answered && (answer.Action != "accept" || answer.Content[confirmKey] != true) {
@@ -198,22 +228,25 @@ func (c *Context) confirmStep(ctx context.Context, d Def, req *mcp.CallToolReque
 		if action == "accept" {
 			action = "decline"
 		}
-		return textResult(Obj{"done": false, "user_answer": action, "note": declinedNote}), false
+		call.SetConfirmation("declined")
+		return ctx, textResult(Obj{"done": false, "user_answer": action, "note": declinedNote}), false
 	}
 	// Ask builds the question from the record as it is now, on the answer too: a yes only
 	// counts for the question the user saw, about the record as it was then.
 	q, err := ask(ctx)
 	if err != nil {
-		return errorResult(err), false
+		return ctx, errorResult(err), false
 	}
 	canonical := canonicalArgs(req.Params.Arguments)
 	now := time.Now()
 	if answered && c.confirm.redeem(req.Params.RequestState, d.Name, canonical, q.digest(), now) {
-		return nil, true
+		call.SetConfirmation("user")
+		return context.WithValue(ctx, confirmedKey{}, q), nil, true
 	}
 	// No answer yet, or a yes that doesn't count (the record changed, it expired, or it was
 	// already used): ask, again if need be.
-	return &mcp.CallToolResult{
+	call.SetConfirmation("asked")
+	return ctx, &mcp.CallToolResult{
 		InputRequests: mcp.InputRequestMap{confirmKey: &mcp.ElicitParams{
 			Message: q.Text,
 			RequestedSchema: &jsonschema.Schema{

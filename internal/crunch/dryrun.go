@@ -46,6 +46,9 @@ type Call struct {
 	sent        []SentRequest
 	fetched     []fetched
 	intercepted *Intercepted
+	// confirmation is what happened to a confirmation question in this call, for the
+	// audit log: "asked", "declined", "user" (the user said yes) or "argument" (confirm: true).
+	confirmation string
 	// later are requests stopped after the first, by a tool that carries on past a
 	// stopped request to preview a second step (creating a supplier, then the expense).
 	later []*Intercepted
@@ -99,6 +102,24 @@ func (c *Call) DryRun() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.dryRun
+}
+
+// SetConfirmation records what happened to the call's confirmation question (see the
+// confirmation field). A nil Call ignores it.
+func (c *Call) SetConfirmation(s string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.confirmation = s
+}
+
+// Confirmation returns what happened to the call's confirmation question, or "".
+func (c *Call) Confirmation() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.confirmation
 }
 
 // Sent returns the requests that changed something (or tried to).

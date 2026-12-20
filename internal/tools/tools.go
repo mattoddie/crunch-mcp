@@ -293,7 +293,9 @@ func register[In any](c *Context, d Def, ask func(ctx context.Context, in In) (q
 	tool := &mcp.Tool{Name: d.Name, Title: d.Title, Description: d.Description, Annotations: ann, InputSchema: schema}
 	mcp.AddTool(c.Server, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 		if ask != nil {
-			res, proceed := c.confirmStep(ctx, d, req, func(ctx context.Context) (question, error) { return ask(ctx, in) })
+			var res *mcp.CallToolResult
+			var proceed bool
+			ctx, res, proceed = c.confirmStep(ctx, d, req, func(ctx context.Context) (question, error) { return ask(ctx, in) })
 			if !proceed {
 				return res, nil, nil
 			}
