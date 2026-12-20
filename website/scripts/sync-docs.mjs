@@ -19,6 +19,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { BASE, NOINDEX } from "../site.config.mjs";
 
 const site = dirname(dirname(fileURLToPath(import.meta.url)));
 const repo = dirname(site);
@@ -118,7 +119,7 @@ function rewriteLink(target, from) {
   const anchor = hash ? `#${hash}` : "";
   if (pages.has(resolved)) {
     const slug = pages.get(resolved);
-    return `/docs/${slug ? `${slug}/` : ""}${anchor}`;
+    return `${BASE}/docs/${slug ? `${slug}/` : ""}${anchor}`;
   }
   if (resolved.startsWith("..")) throw new Error(`${from}: link escapes the repo: ${target}`);
   const kind = resolved.includes(".") ? "blob" : "tree";
@@ -169,12 +170,16 @@ function convert(file, slug) {
     description = seo.description;
   }
 
+  const head = [
+    seo.title && `  - tag: title\n    content: ${JSON.stringify(seo.title)}`,
+    NOINDEX.includes(slug) && "  - tag: meta\n    attrs:\n      name: robots\n      content: noindex",
+  ].filter(Boolean);
   const frontmatter = [
     "---",
     `title: ${JSON.stringify(title)}`,
     description && `description: ${JSON.stringify(description)}`,
     // Starlight lets a page's own <title> replace the default "Title | crunch-mcp".
-    seo.title && `head:\n  - tag: title\n    content: ${JSON.stringify(seo.title)}`,
+    head.length ? `head:\n${head.join("\n")}` : "",
     `editUrl: ${JSON.stringify(`${GITHUB}/edit/main/${file}`)}`,
     "---",
     `<!-- Generated from ${file} by scripts/sync-docs.mjs. Edit that file instead. -->`,

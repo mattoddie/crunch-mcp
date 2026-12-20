@@ -230,7 +230,7 @@ The `tools` and `prompts` in [`mcpb/manifest.json`](../mcpb/manifest.json) are g
 
 ## The website
 
-The site at [crunch-mcp.mattoddie.dev](https://crunch-mcp.mattoddie.dev) lives in `website/`. It has a hand-built landing page plus these docs rendered with Astro Starlight. It has its own `package.json`, so its dependencies never reach the server or the Docker image.
+The site at [mcp.mattoddie.dev/crunch](https://mcp.mattoddie.dev/crunch/) lives in `website/`. It has a hand-built landing page plus these docs rendered with Astro Starlight. It has its own `package.json`, so its dependencies never reach the server or the Docker image.
 
 The Markdown in `docs/` is the single source: the site copies it in at build time. It turns each page's first `# Heading` into the page title, drops hand-written "Contents" lists, rewrites links between `.md` files to site URLs and converts GitHub alerts (`> [!NOTE]`) to Starlight asides. So write docs as normal GitHub Markdown, start each page with a `# Title`, and link between pages with relative `.md` links.
 

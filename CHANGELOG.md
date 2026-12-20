@@ -14,6 +14,7 @@ For crunch-mcp, the "public API" is the set of tool names, their arguments, the 
 ### Changed
 
 - **Breaking:** where the client can't ask you (no elicitation support, or an older client over HTTP), `crunch_issue_invoice`, `crunch_delete_invoice`, `crunch_remove_invoice_payment`, `crunch_delete_expense`, `crunch_remove_expense_payment`, `crunch_delete_client`, `crunch_delete_supplier`, `crunch_delete_bank_account`, `crunch_delete_credit_card` and `crunch_delete_recurring_expense` now need `confirm: true`.
+- The website and docs moved to [mcp.mattoddie.dev/crunch](https://mcp.mattoddie.dev/crunch/), next to the other MCP servers. The old address, crunch-mcp.mattoddie.dev, redirects there.
 
 ## [0.8.1] - 2026-12-12
 

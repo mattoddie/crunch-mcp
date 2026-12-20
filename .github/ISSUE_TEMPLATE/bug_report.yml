@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting! Please check [Troubleshooting](https://crunch-mcp.mattoddie.dev/docs/troubleshooting/) first.
+        Thanks for reporting! Please check [Troubleshooting](https://mcp.mattoddie.dev/crunch/docs/troubleshooting/) first.
         **Remove tokens, client secrets, bank details, customer names and other private or financial details** from anything you paste.
   - type: textarea
     id: what
