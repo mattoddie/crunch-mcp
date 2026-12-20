@@ -13,8 +13,8 @@
     "type": "git",
     "url": "https://github.com/mattoddie/crunch-mcp"
   },
-  "homepage": "https://crunch-mcp.mattoddie.dev",
-  "documentation": "https://crunch-mcp.mattoddie.dev/docs/clients/#claude-desktop",
+  "homepage": "https://mcp.mattoddie.dev/crunch/",
+  "documentation": "https://mcp.mattoddie.dev/crunch/docs/clients/#claude-desktop",
   "support": "https://github.com/mattoddie/crunch-mcp/issues",
   "icon": "icon.png",
   "server": {

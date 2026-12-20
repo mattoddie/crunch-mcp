@@ -6,6 +6,10 @@ For crunch-mcp, the "public API" is the set of tool names, their arguments, the 
 
 ## [Unreleased]
 
+### Changed
+
+- The website and docs moved to [mcp.mattoddie.dev/crunch](https://mcp.mattoddie.dev/crunch/), next to the other MCP servers. The old address, crunch-mcp.mattoddie.dev, redirects there.
+
 ## [0.8.1] - 2026-12-12
 
 A patch release with an MCP Go SDK fix for integer arguments. crunch-mcp still has 74 tools (40 read, 24 write, 9 delete and 1 email) and 6 prompts.
