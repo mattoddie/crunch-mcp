@@ -231,6 +231,33 @@ func (a removeExpensePaymentArgs) check() error {
 	return nil
 }
 
+// split finds the payments to remove from expense e and those to keep, refusing an
+// expense without payments, a payment it doesn't have, or a reconciled one. The question
+// and the change both use it, so the user is never asked about a removal that would fail.
+func (a removeExpensePaymentArgs) split(e Obj) (removed []Obj, keep []any, err error) {
+	payments := crunch.List(e, "supplierPayments")
+	if len(payments) == 0 {
+		return nil, nil, errors.New("the expense has no payments")
+	}
+	keep = []any{}
+	for _, p := range payments {
+		if a.PaymentID == nil || crunch.ID(p, "id") == *a.PaymentID {
+			removed = append(removed, p)
+		} else {
+			keep = append(keep, p)
+		}
+	}
+	if len(removed) == 0 {
+		return nil, nil, fmt.Errorf("the expense has no payment %d", *a.PaymentID)
+	}
+	for _, p := range removed {
+		if crunch.Bool(p, "reconciled") {
+			return nil, nil, errors.New("reconciled payments can't be removed; unreconcile them in Crunch first")
+		}
+	}
+	return removed, keep, nil
+}
+
 type addAttachmentArgs struct {
 	ExpenseID   int64        `json:"expense_id" jsonschema:"Expense ID (see crunch_list_expenses)"`
 	Attachments []Attachment `json:"attachments" jsonschema:"Files to attach"`
@@ -480,24 +507,24 @@ func registerExpenses(c *Context) {
 		Toolset: "expenses", Name: "crunch_remove_expense_payment", Title: "Remove expense payment",
 		Description: "Remove a payment from an expense (or all of its payments with all=true), leaving the expense itself (it becomes unpaid or part-paid). Reconciled payments can't be removed. See crunch_get_expense for payment IDs.",
 		Gate:        Delete,
-	}, func(ctx context.Context, a removeExpensePaymentArgs) (string, error) {
+	}, func(ctx context.Context, a removeExpensePaymentArgs) (question, error) {
 		if err := a.check(); err != nil {
-			return "", err
+			return question{}, err
 		}
 		e, err := getExpense(ctx, a.ExpenseID)
 		if err != nil {
-			return "", err
+			return question{}, err
+		}
+		removed, _, err := a.split(e)
+		if err != nil {
+			return question{}, err
 		}
 		what := fmt.Sprintf("expense %d%s%s", a.ExpenseID, prefixed(" from ", crunch.Str(e, "supplier", "companyName")), prefixed(" dated ", crunch.Str(e, "postingDate")))
-		if a.PaymentID == nil {
-			return fmt.Sprintf("Remove every payment from %s? It will show as unpaid.", what), nil
+		if a.All {
+			return question{fmt.Sprintf("Remove every payment from %s? It will show as unpaid.", what), e}, nil
 		}
-		for _, p := range crunch.List(e, "supplierPayments") {
-			if crunch.ID(p, "id") == *a.PaymentID {
-				return fmt.Sprintf("Remove the %s payment%s from %s?", amount(p, "amount"), prefixed(" dated ", crunch.Str(p, "date")), what), nil
-			}
-		}
-		return "", fmt.Errorf("the expense has no payment %d", *a.PaymentID)
+		p := removed[0]
+		return question{fmt.Sprintf("Remove the %s payment%s from %s?", money(p, e, "amount"), prefixed(" dated ", crunch.Str(p, "date")), what), e}, nil
 	}, func(ctx context.Context, a removeExpensePaymentArgs) (any, error) {
 		if err := a.check(); err != nil {
 			return nil, err
@@ -506,25 +533,9 @@ func registerExpenses(c *Context) {
 		if err != nil {
 			return nil, err
 		}
-		payments := crunch.List(current, "supplierPayments")
-		if len(payments) == 0 {
-			return nil, errors.New("the expense has no payments")
-		}
-		keep, removed := []any{}, []Obj{}
-		for _, p := range payments {
-			if a.PaymentID == nil || crunch.ID(p, "id") == *a.PaymentID {
-				removed = append(removed, p)
-			} else {
-				keep = append(keep, p)
-			}
-		}
-		if len(removed) == 0 {
-			return nil, fmt.Errorf("the expense has no payment %d", *a.PaymentID)
-		}
-		for _, p := range removed {
-			if crunch.Bool(p, "reconciled") {
-				return nil, errors.New("reconciled payments can't be removed; unreconcile them in Crunch first")
-			}
+		removed, keep, err := a.split(current)
+		if err != nil {
+			return nil, err
 		}
 		current["supplierPayments"] = keep
 		updated, err := putExpense(ctx, a.ExpenseID, current)
@@ -609,13 +620,13 @@ func registerExpenses(c *Context) {
 		Toolset: "expenses", Name: "crunch_delete_expense", Title: "Delete expense",
 		Description: "Permanently delete an expense with its lines, payments and attachments. Not possible for reconciled expenses or those in a closed year.",
 		Gate:        Delete,
-	}, func(ctx context.Context, a expenseIDArgs) (string, error) {
+	}, func(ctx context.Context, a expenseIDArgs) (question, error) {
 		e, err := getExpense(ctx, a.ExpenseID)
 		if err != nil {
-			return "", err
+			return question{}, err
 		}
-		return deleteQuestion("expense", crunch.Str(e, "supplier", "companyName"), a.ExpenseID,
-			prefixed(" for ", amount(e, "amount", "grossAmount"))+prefixed(" dated ", crunch.Str(e, "postingDate"))+", with its lines, payments and attachments"), nil
+		return question{deleteQuestion("expense", crunch.Str(e, "supplier", "companyName"), a.ExpenseID,
+			prefixed(" for ", money(e, e, "amount", "grossAmount"))+prefixed(" dated ", crunch.Str(e, "postingDate"))+", with its lines, payments and attachments"), e}, nil
 	}, func(ctx context.Context, a expenseIDArgs) (any, error) {
 		if err := cl.Delete(ctx, path("/expenses/%d", a.ExpenseID), nil, nil); err != nil {
 			return nil, err

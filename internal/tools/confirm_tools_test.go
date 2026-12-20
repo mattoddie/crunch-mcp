@@ -150,3 +150,64 @@ func TestRemoveExpensePaymentChecksArgsBeforeAsking(t *testing.T) {
 		}
 	}
 }
+
+func TestRemovePaymentRefusesBeforeAsking(t *testing.T) {
+	reconciledInvoice := Obj{"id": 500, "invoiceNumber": "INV-1", "payments": []any{Obj{"id": 3, "amount": 100, "reconciled": true}}}
+	for _, tc := range []struct {
+		name, tool, get string
+		record          Obj
+		args            map[string]any
+		want            string
+	}{
+		{"reconciled invoice payment", "crunch_remove_invoice_payment", "/invoices/500", reconciledInvoice, map[string]any{"invoice_id": 500, "payment_id": 3}, "reconciled"},
+		{"reconciled expense payment", "crunch_remove_expense_payment", "/expenses/600",
+			Obj{"id": 600, "supplierPayments": []any{Obj{"id": 4, "amount": 1, "reconciled": true}}}, map[string]any{"expense_id": 600, "payment_id": 4}, "reconciled"},
+		{"all payments of an unpaid expense", "crunch_remove_expense_payment", "/expenses/600",
+			Obj{"id": 600, "supplierPayments": []any{}}, map[string]any{"expense_id": 600, "all": true}, "no payments"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var asked []string
+			env := newEnvAnswering(t, accept(true), &asked)
+			env.mock.On("GET", tc.get, crunchtest.JSON(tc.record))
+			res := env.raw(tc.tool, tc.args)
+			if !res.IsError || len(asked) != 0 {
+				t.Fatalf("error %v, asked %q: want a refusal before any question", res.IsError, asked)
+			}
+			if text := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(text, tc.want) {
+				t.Fatalf("error %q, want it to mention %q", text, tc.want)
+			}
+		})
+	}
+}
+
+func TestConfirmQuestionWording(t *testing.T) {
+	euroInvoice := Obj{"id": 501, "invoiceNumber": "INV-2", "currency": "EUR", "grossAmount": 300, "customer": Obj{"name": "Example GmbH"},
+		"payments": []any{Obj{"id": 3, "date": "2026-12-20", "amount": 100}}}
+	for _, tc := range []struct {
+		name, tool, get string
+		record          Obj
+		args            map[string]any
+		want            string
+	}{
+		{"draft invoice", "crunch_delete_invoice", "/invoices/500", draftInvoice, map[string]any{"invoice_id": 500},
+			"Delete the draft invoice (id 500) to Example Customer Ltd for 1200.00? This can't be undone."},
+		{"draft invoice without an amount", "crunch_delete_invoice", "/invoices/502", Obj{"id": 502, "currency": "EUR"}, map[string]any{"invoice_id": 502},
+			"Delete the draft invoice (id 502)? This can't be undone."},
+		{"issued invoice in euros", "crunch_delete_invoice", "/invoices/501", euroInvoice, map[string]any{"invoice_id": 501},
+			`Delete the invoice "INV-2" (id 501) to Example GmbH for 300.00 EUR? This can't be undone.`},
+		{"payment in euros", "crunch_remove_invoice_payment", "/invoices/501", euroInvoice, map[string]any{"invoice_id": 501, "payment_id": 3},
+			"Remove the 100.00 EUR payment dated 2026-12-20 from invoice INV-2 to Example GmbH?"},
+		{"issue in euros", "crunch_issue_invoice", "/invoices/501", euroInvoice, map[string]any{"invoice_id": 501},
+			"Issue invoice INV-2 to Example GmbH for 300.00 EUR?"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var asked []string
+			env := newEnvAnswering(t, &mcp.ElicitResult{Action: "decline"}, &asked)
+			env.mock.On("GET", tc.get, crunchtest.JSON(tc.record))
+			env.raw(tc.tool, tc.args)
+			if len(asked) != 1 || !strings.HasPrefix(asked[0], tc.want) {
+				t.Fatalf("question %q, want it to start %q", asked, tc.want)
+			}
+		})
+	}
+}

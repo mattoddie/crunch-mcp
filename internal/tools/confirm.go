@@ -19,7 +19,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -44,59 +47,102 @@ const confirmDescription = " Asks the user to confirm first, showing what will c
 
 const declinedNote = "The user did not confirm, so nothing was changed. Don't try again unless they ask."
 
+// question is what a confirmed tool asks: the text shown to the user, and the record it
+// describes. An answer only counts while both are unchanged, so the user can't approve
+// one version of a record and have another one changed.
+type question struct {
+	Text   string
+	Record any
+}
+
+// digest identifies the question and the record as they were when the user was asked.
+func (q question) digest() []byte {
+	h := sha256.New()
+	h.Write([]byte(q.Text))
+	h.Write([]byte{0})
+	b, _ := json.Marshal(q.Record) // map keys are sorted, so the same record hashes the same
+	h.Write(b)
+	return h.Sum(nil)
+}
+
+// nonceLen is the length of the random value that makes each request state single-use.
+const nonceLen = 16
+
 // confirmState signs request states, so a client can't skip the question by sending an
-// answer it was never asked for, or reuse one answer for a different call.
-type confirmState struct{ key []byte }
+// answer it was never asked for, reuse one answer for a different call or a changed
+// record, or send the same answer twice.
+type confirmState struct {
+	key  []byte
+	mu   sync.Mutex
+	used map[string]int64 // nonces of answers already acted on, with their expiry
+}
 
 func newConfirmState() *confirmState {
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
 		panic(err)
 	}
-	return &confirmState{key: key}
+	return &confirmState{key: key, used: map[string]int64{}}
 }
 
-func (s *confirmState) mac(tool string, args []byte, expiry int64) []byte {
+func (s *confirmState) mac(tool string, args, digest, nonce []byte, expiry int64) []byte {
 	m := hmac.New(sha256.New, s.key)
-	m.Write([]byte(tool))
-	m.Write([]byte{0})
-	m.Write(args)
-	m.Write([]byte{0})
+	for _, part := range [][]byte{[]byte(tool), args, digest, nonce} {
+		var n [8]byte
+		binary.BigEndian.PutUint64(n[:], uint64(len(part)))
+		m.Write(n[:])
+		m.Write(part)
+	}
 	var e [8]byte
 	binary.BigEndian.PutUint64(e[:], uint64(expiry))
 	m.Write(e[:])
 	return m.Sum(nil)
 }
 
-// sign returns a request state for this tool and these arguments, valid for confirmTTL.
-func (s *confirmState) sign(tool string, args []byte, now time.Time) string {
+// sign returns a single-use request state for this call and question, valid for confirmTTL.
+func (s *confirmState) sign(tool string, args, digest []byte, now time.Time) string {
 	expiry := now.Add(confirmTTL).Unix()
-	var e [8]byte
-	binary.BigEndian.PutUint64(e[:], uint64(expiry))
+	head := make([]byte, 8+nonceLen)
+	binary.BigEndian.PutUint64(head, uint64(expiry))
+	if _, err := rand.Read(head[8:]); err != nil {
+		panic(err)
+	}
 	enc := base64.RawURLEncoding
-	return enc.EncodeToString(e[:]) + "." + enc.EncodeToString(s.mac(tool, args, expiry))
+	return enc.EncodeToString(head) + "." + enc.EncodeToString(s.mac(tool, args, digest, head[8:], expiry))
 }
 
-// verify reports whether state was signed for this tool and these arguments and hasn't expired.
-func (s *confirmState) verify(state, tool string, args []byte, now time.Time) bool {
-	exp, sum, ok := strings.Cut(state, ".")
+// redeem reports whether state was signed for this call and question, hasn't expired and
+// hasn't been redeemed before, and marks it redeemed, so one answer acts only once.
+func (s *confirmState) redeem(state, tool string, args, digest []byte, now time.Time) bool {
+	h, sum, ok := strings.Cut(state, ".")
 	if !ok {
 		return false
 	}
 	enc := base64.RawURLEncoding
-	e, err := enc.DecodeString(exp)
-	if err != nil || len(e) != 8 {
+	head, err := enc.DecodeString(h)
+	if err != nil || len(head) != 8+nonceLen {
 		return false
 	}
 	got, err := enc.DecodeString(sum)
 	if err != nil {
 		return false
 	}
-	expiry := int64(binary.BigEndian.Uint64(e))
-	if now.Unix() > expiry {
+	expiry, nonce := int64(binary.BigEndian.Uint64(head)), head[8:]
+	if now.Unix() > expiry || !hmac.Equal(got, s.mac(tool, args, digest, nonce, expiry)) {
 		return false
 	}
-	return hmac.Equal(got, s.mac(tool, args, expiry))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for n, exp := range s.used {
+		if now.Unix() > exp {
+			delete(s.used, n) // expired states are refused anyway
+		}
+	}
+	if _, seen := s.used[string(nonce)]; seen {
+		return false
+	}
+	s.used[string(nonce)] = expiry
+	return true
 }
 
 // canonicalArgs returns a call's arguments without dry_run and confirm, with sorted keys,
@@ -134,7 +180,7 @@ func addConfirmArg(s *jsonschema.Schema) {
 
 // confirmStep decides what a confirmed tool does with this call. proceed means run the
 // handler; otherwise res is the result to return (the question, the refusal or the error).
-func (c *Context) confirmStep(ctx context.Context, d Def, req *mcp.CallToolRequest, ask func(context.Context) (string, error)) (res *mcp.CallToolResult, proceed bool) {
+func (c *Context) confirmStep(ctx context.Context, d Def, req *mcp.CallToolRequest, ask func(context.Context) (question, error)) (res *mcp.CallToolResult, proceed bool) {
 	args := parseArgs(req.Params.Arguments)
 	if args["dry_run"] == true {
 		return nil, true
@@ -143,27 +189,33 @@ func (c *Context) confirmStep(ctx context.Context, d Def, req *mcp.CallToolReque
 		if args[confirmKey] == true {
 			return nil, true
 		}
-		return errorResult(fmt.Errorf("%s needs the user's confirmation, and this client can't ask them. Tell the user exactly what will happen, and call again with confirm: true only once they agree", strings.ToLower(d.Title[:1])+d.Title[1:])), false
+		return errorResult(fmt.Errorf("%s needs the user's confirmation, and this client can't ask them. Tell the user exactly what will happen, and call again with confirm: true only once they agree", lowerFirst(firstNonEmpty(d.Title, d.Name)))), false
 	}
-	canonical := canonicalArgs(req.Params.Arguments)
-	now := time.Now()
-	if answer, ok := req.Params.InputResponses[confirmKey].(*mcp.ElicitResult); ok && c.confirm.verify(req.Params.RequestState, d.Name, canonical, now) {
-		if answer.Action == "accept" && answer.Content[confirmKey] == true {
-			return nil, true
-		}
+	answer, answered := req.Params.InputResponses[confirmKey].(*mcp.ElicitResult)
+	if answered && (answer.Action != "accept" || answer.Content[confirmKey] != true) {
+		// Nothing changes on a no, so it needs no checks.
 		action := answer.Action
 		if action == "accept" {
 			action = "decline"
 		}
 		return textResult(Obj{"done": false, "user_answer": action, "note": declinedNote}), false
 	}
-	question, err := ask(ctx)
+	// Ask builds the question from the record as it is now, on the answer too: a yes only
+	// counts for the question the user saw, about the record as it was then.
+	q, err := ask(ctx)
 	if err != nil {
 		return errorResult(err), false
 	}
+	canonical := canonicalArgs(req.Params.Arguments)
+	now := time.Now()
+	if answered && c.confirm.redeem(req.Params.RequestState, d.Name, canonical, q.digest(), now) {
+		return nil, true
+	}
+	// No answer yet, or a yes that doesn't count (the record changed, it expired, or it was
+	// already used): ask, again if need be.
 	return &mcp.CallToolResult{
 		InputRequests: mcp.InputRequestMap{confirmKey: &mcp.ElicitParams{
-			Message: question,
+			Message: q.Text,
 			RequestedSchema: &jsonschema.Schema{
 				Type: "object",
 				Properties: map[string]*jsonschema.Schema{
@@ -172,7 +224,7 @@ func (c *Context) confirmStep(ctx context.Context, d Def, req *mcp.CallToolReque
 				Required: []string{confirmKey},
 			},
 		}},
-		RequestState: c.confirm.sign(d.Name, canonical, now),
+		RequestState: c.confirm.sign(d.Name, canonical, q.digest(), now),
 	}, false
 }
 
@@ -186,14 +238,23 @@ func fetch(ctx context.Context, c *Context, p string) (Obj, error) {
 	return o, c.Client.Get(ctx, p, nil, &o)
 }
 
-// amount formats a money value for a question: 1200 → "1200.00", with the currency when
-// it isn't sterling.
-func amount(o Obj, field ...string) string {
+// money formats an amount for a question: 1200 → "1200.00", followed by the currency of
+// the record cur when it isn't sterling ("1200.00 EUR"). It's "" when there's no amount.
+func money(o, cur Obj, field ...string) string {
 	n, ok := crunch.Num(o, field...)
 	if !ok {
 		return ""
 	}
-	return fmt.Sprintf("%.2f", n)
+	return fmt.Sprintf("%.2f", n) + currencySuffix(cur)
+}
+
+// lowerFirst lower-cases the first letter of s, for a title used mid-sentence.
+func lowerFirst(s string) string {
+	r, n := utf8.DecodeRuneInString(s)
+	if r == utf8.RuneError {
+		return s
+	}
+	return string(unicode.ToLower(r)) + s[n:]
 }
 
 // named returns ` "name"` for a question, or "" when the record has no name.

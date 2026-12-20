@@ -245,13 +245,15 @@ func add[In any](c *Context, d Def, h func(ctx context.Context, in In) (any, err
 }
 
 // addConfirmed registers a tool that asks the user to confirm before it changes anything:
-// ask returns the question, describing what will happen. Clients that can't ask the user
-// must pass confirm: true instead. Dry runs never ask.
-func addConfirmed[In any](c *Context, d Def, ask func(ctx context.Context, in In) (string, error), h func(ctx context.Context, in In) (any, error)) {
+// ask returns the question, describing what will happen, with the record it describes
+// (fetched fresh each time; a yes only counts while it's unchanged). Ask should refuse
+// calls the handler would refuse, so the user isn't asked about a change that can't
+// happen. Clients that can't ask the user must pass confirm: true instead. Dry runs never ask.
+func addConfirmed[In any](c *Context, d Def, ask func(ctx context.Context, in In) (question, error), h func(ctx context.Context, in In) (any, error)) {
 	register(c, d, ask, h)
 }
 
-func register[In any](c *Context, d Def, ask func(ctx context.Context, in In) (string, error), h func(ctx context.Context, in In) (any, error)) {
+func register[In any](c *Context, d Def, ask func(ctx context.Context, in In) (question, error), h func(ctx context.Context, in In) (any, error)) {
 	if !c.enabled(d.Toolset, d.Gate) {
 		return
 	}
@@ -291,7 +293,7 @@ func register[In any](c *Context, d Def, ask func(ctx context.Context, in In) (s
 	tool := &mcp.Tool{Name: d.Name, Title: d.Title, Description: d.Description, Annotations: ann, InputSchema: schema}
 	mcp.AddTool(c.Server, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 		if ask != nil {
-			res, proceed := c.confirmStep(ctx, d, req, func(ctx context.Context) (string, error) { return ask(ctx, in) })
+			res, proceed := c.confirmStep(ctx, d, req, func(ctx context.Context) (question, error) { return ask(ctx, in) })
 			if !proceed {
 				return res, nil, nil
 			}

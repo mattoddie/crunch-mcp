@@ -125,12 +125,12 @@ func registerClients(c *Context) {
 		Toolset: "clients", Name: "crunch_delete_client", Title: "Delete client",
 		Description: "Delete a client (customer). Crunch refuses if the client has invoices.",
 		Gate:        Delete,
-	}, func(ctx context.Context, a clientIDArgs) (string, error) {
+	}, func(ctx context.Context, a clientIDArgs) (question, error) {
 		o, err := fetch(ctx, c, path("/clients/%d", a.ClientID))
 		if err != nil {
-			return "", err
+			return question{}, err
 		}
-		return deleteQuestion("client", crunch.Str(o, "name"), a.ClientID, ""), nil
+		return question{deleteQuestion("client", crunch.Str(o, "name"), a.ClientID, ""), o}, nil
 	}, func(ctx context.Context, a clientIDArgs) (any, error) {
 		if err := cl.Delete(ctx, path("/clients/%d", a.ClientID), nil, nil); err != nil {
 			return nil, err

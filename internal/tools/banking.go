@@ -229,12 +229,12 @@ func registerBanking(c *Context) {
 		Toolset: "banking", Name: "crunch_delete_bank_account", Title: "Delete bank account",
 		Description: "Permanently delete a bank account. Only possible when nothing is recorded against it (see `deletable` in crunch_get_bank_account); archive it otherwise.",
 		Gate:        Delete,
-	}, func(ctx context.Context, a bankAccountIDArgs) (string, error) {
+	}, func(ctx context.Context, a bankAccountIDArgs) (question, error) {
 		o, err := fetch(ctx, c, path("/banking/bank-accounts/%d", a.BankAccountID))
 		if err != nil {
-			return "", err
+			return question{}, err
 		}
-		return deleteQuestion("bank account", firstNonEmpty(crunch.Str(o, "displayName"), crunch.Str(o, "displayableName")), a.BankAccountID, ""), nil
+		return question{deleteQuestion("bank account", firstNonEmpty(crunch.Str(o, "displayName"), crunch.Str(o, "displayableName")), a.BankAccountID, ""), o}, nil
 	}, func(ctx context.Context, a bankAccountIDArgs) (any, error) {
 		if err := cl.Delete(ctx, path("/banking/bank-accounts/%d", a.BankAccountID), nil, nil); err != nil {
 			return nil, err
@@ -370,12 +370,12 @@ func registerBanking(c *Context) {
 		Toolset: "banking", Name: "crunch_delete_credit_card", Title: "Delete credit card",
 		Description: "Permanently delete a credit card. Only possible when nothing is recorded against it; archive it otherwise.",
 		Gate:        Delete,
-	}, func(ctx context.Context, a creditCardIDArgs) (string, error) {
+	}, func(ctx context.Context, a creditCardIDArgs) (question, error) {
 		o, err := fetch(ctx, c, path("/banking/credit-cards/%d", a.CreditCardID))
 		if err != nil {
-			return "", err
+			return question{}, err
 		}
-		return deleteQuestion("credit card", firstNonEmpty(crunch.Str(o, "displayName"), crunch.Str(o, "displayableName")), a.CreditCardID, ""), nil
+		return question{deleteQuestion("credit card", firstNonEmpty(crunch.Str(o, "displayName"), crunch.Str(o, "displayableName")), a.CreditCardID, ""), o}, nil
 	}, func(ctx context.Context, a creditCardIDArgs) (any, error) {
 		if err := cl.Delete(ctx, path("/banking/credit-cards/%d", a.CreditCardID), nil, nil); err != nil {
 			return nil, err

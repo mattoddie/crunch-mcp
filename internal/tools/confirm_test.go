@@ -21,6 +21,8 @@ type confirmFixture struct {
 	mu      sync.Mutex
 	ran     int      // times the tool's handler ran
 	asked   []string // elicitation messages the client was shown
+	version int      // the record the question describes; a test can change it between rounds
+	onAsk   func()   // runs after each question, while the user "thinks"
 }
 
 type confirmTestArgs struct {
@@ -40,8 +42,10 @@ func newConfirmFixture(t *testing.T, answer *mcp.ElicitResult, auditLog ...strin
 	}
 	s.AddReceivingMiddleware(c.guardMiddleware)
 	addConfirmed(c, Def{Toolset: "test", Name: "test_change", Title: "Change record", Gate: Write},
-		func(_ context.Context, in confirmTestArgs) (string, error) {
-			return "Change record " + jsonString(in.ID) + "?", nil
+		func(_ context.Context, in confirmTestArgs) (question, error) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			return question{"Change record " + jsonString(in.ID) + "?", Obj{"id": in.ID, "version": f.version}}, nil
 		},
 		func(_ context.Context, in confirmTestArgs) (any, error) {
 			f.mu.Lock()
@@ -59,7 +63,11 @@ func newConfirmFixture(t *testing.T, answer *mcp.ElicitResult, auditLog ...strin
 		copts = &mcp.ClientOptions{ElicitationHandler: func(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
 			f.mu.Lock()
 			f.asked = append(f.asked, req.Params.Message)
+			onAsk := f.onAsk
 			f.mu.Unlock()
+			if onAsk != nil {
+				onAsk()
+			}
 			return answer, nil
 		}}
 	}
@@ -211,18 +219,52 @@ func TestConfirmStatelessLegacyCannotAsk(t *testing.T) {
 	}
 }
 
-func TestConfirmStateBoundToArgs(t *testing.T) {
+func TestConfirmStateBoundToCallAndQuestion(t *testing.T) {
 	s := newConfirmState()
 	now := time.Now()
-	state := s.sign("crunch_delete_client", []byte(`{"client_id":1}`), now)
-	if !s.verify(state, "crunch_delete_client", []byte(`{"client_id":1}`), now) {
-		t.Fatal("matching call refused")
+	args, q := []byte(`{"client_id":1}`), question{"Delete client 1?", Obj{"id": 1, "name": "A"}}.digest()
+	for _, tc := range []struct {
+		name         string
+		tool         string
+		args, digest []byte
+		want         bool
+	}{
+		{"matching call", "crunch_delete_client", args, q, true},
+		{"other arguments", "crunch_delete_client", []byte(`{"client_id":2}`), q, false},
+		{"another tool", "crunch_delete_supplier", args, q, false},
+		{"changed record", "crunch_delete_client", args, question{"Delete client 1?", Obj{"id": 1, "name": "B"}}.digest(), false},
+		{"other question", "crunch_delete_client", args, question{"Delete client 1 now?", Obj{"id": 1, "name": "A"}}.digest(), false},
+	} {
+		state := s.sign("crunch_delete_client", args, q, now)
+		if got := s.redeem(state, tc.tool, tc.args, tc.digest, now); got != tc.want {
+			t.Errorf("%s: redeem = %v, want %v", tc.name, got, tc.want)
+		}
 	}
-	if s.verify(state, "crunch_delete_client", []byte(`{"client_id":2}`), now) {
-		t.Fatal("state accepted for other arguments")
+}
+
+func TestConfirmStateSingleUse(t *testing.T) {
+	s := newConfirmState()
+	now := time.Now()
+	state := s.sign("t", nil, nil, now)
+	if !s.redeem(state, "t", nil, nil, now) {
+		t.Fatal("first use refused")
 	}
-	if s.verify(state, "crunch_delete_supplier", []byte(`{"client_id":1}`), now) {
-		t.Fatal("state accepted for another tool")
+	if s.redeem(state, "t", nil, nil, now) {
+		t.Fatal("the same answer was accepted twice")
+	}
+	if !s.redeem(s.sign("t", nil, nil, now), "t", nil, nil, now) {
+		t.Fatal("a new question for the same call was refused")
+	}
+}
+
+func TestConfirmStateForgetsExpired(t *testing.T) {
+	s := newConfirmState()
+	now := time.Now()
+	s.redeem(s.sign("t", nil, nil, now), "t", nil, nil, now)
+	later := now.Add(11 * time.Minute)
+	s.redeem(s.sign("t", nil, nil, later), "t", nil, nil, later)
+	if len(s.used) != 1 {
+		t.Fatalf("%d used states kept, want only the unexpired one", len(s.used))
 	}
 }
 
@@ -230,9 +272,10 @@ func TestConfirmForgedState(t *testing.T) {
 	s := newConfirmState()
 	now := time.Now()
 	args := []byte(`{"client_id":1}`)
-	state := s.sign("t", args, now)
-	for _, forged := range []string{"", "x", state + "A", strings.Replace(state, ".", ".A", 1), newConfirmState().sign("t", args, now)} {
-		if s.verify(forged, "t", args, now) {
+	state := s.sign("t", args, nil, now)
+	_, sum, _ := strings.Cut(state, ".")
+	for _, forged := range []string{"", "x", state + "A", strings.Replace(state, ".", ".A", 1), "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA." + sum, newConfirmState().sign("t", args, nil, now)} {
+		if s.redeem(forged, "t", args, nil, now) {
 			t.Errorf("forged state %q accepted", forged)
 		}
 	}
@@ -241,12 +284,39 @@ func TestConfirmForgedState(t *testing.T) {
 func TestConfirmExpiredState(t *testing.T) {
 	s := newConfirmState()
 	now := time.Now()
-	state := s.sign("t", nil, now)
-	if !s.verify(state, "t", nil, now.Add(9*time.Minute)) {
+	if !s.redeem(s.sign("t", nil, nil, now), "t", nil, nil, now.Add(9*time.Minute)) {
 		t.Fatal("refused within 10 minutes")
 	}
-	if s.verify(state, "t", nil, now.Add(11*time.Minute)) {
+	if s.redeem(s.sign("t", nil, nil, now), "t", nil, nil, now.Add(11*time.Minute)) {
 		t.Fatal("accepted after 10 minutes")
+	}
+}
+
+func TestConfirmAsksAgainWhenRecordChanges(t *testing.T) {
+	f := newConfirmFixture(t, accept(true))
+	changed := false
+	f.onAsk = func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if !changed { // someone edits the record while the user reads the first question
+			changed = true
+			f.version++
+		}
+	}
+	res, _ := f.call(t, map[string]any{"id": 7})
+	if res.IsError {
+		t.Fatalf("error: %s", f.text(res))
+	}
+	if len(f.asked) != 2 || f.ran != 1 {
+		t.Fatalf("asked %d times, ran %d: want a second question about the changed record, then one change", len(f.asked), f.ran)
+	}
+}
+
+func TestLowerFirst(t *testing.T) {
+	for in, want := range map[string]string{"Delete client": "delete client", "": "", "Émettre": "émettre", "crunch_x": "crunch_x"} {
+		if got := lowerFirst(in); got != want {
+			t.Errorf("lowerFirst(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 
