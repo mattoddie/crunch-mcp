@@ -6,6 +6,10 @@ For crunch-mcp, the "public API" is the set of tool names, their arguments, the 
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-24
+
+Issuing an invoice, deleting a record and removing a payment now ask you to confirm through your MCP client, so with clients that support it the model can't use those tools on its own. This release has **breaking changes**: see Changed below, especially if your client doesn't support elicitation. crunch-mcp still has 74 tools (40 read, 24 write, 9 delete and 1 email) and 6 prompts.
+
 ### Added
 
 - Issuing an invoice and the nine delete and remove-payment tools ask you to confirm through your MCP client (elicitation) before going ahead, showing the record from Crunch: the invoice, customer and total, or the record's name and amount. Declining changes nothing. The answer counts once, only for that exact call and only while the record is as it was shown (if it changes in the meantime, you're asked again), and expires after 10 minutes. It works over stdio, and over HTTP for clients on MCP protocol 2026-07-28 or later. Dry runs never ask, and nor do the opt-in raw API tool or updates whose raw `changes` drop attachments or a recurring expense's payment template (possible only with deletes on).
@@ -238,7 +242,8 @@ First release. It hasn't yet been tested against a live Crunch account, so expec
 - Multi-arch distroless Docker image (`linux/amd64`, `linux/arm64`) published to GHCR on each release, with SBOM and provenance attestation.
 - Documentation, including a tool reference generated from the code.
 
-[Unreleased]: https://github.com/mattoddie/crunch-mcp/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/mattoddie/crunch-mcp/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/mattoddie/crunch-mcp/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/mattoddie/crunch-mcp/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/mattoddie/crunch-mcp/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/mattoddie/crunch-mcp/compare/v0.7.1...v0.7.2
