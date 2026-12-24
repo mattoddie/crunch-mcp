@@ -77,6 +77,7 @@ The full guide is in [docs/development.md](docs/development.md#adding-a-tool). T
 
 - Put the tool in the right toolset file under `internal/tools/`, using `add[In]()` with a `Def` and an input struct whose `json` and `jsonschema` tags define the arguments.
 - Set its `Gate` correctly: `Write` for anything that creates or changes records, `Delete` for anything that deletes records or removes payments, and `Email` for anything that sends email or otherwise reaches people outside Crunch. Set `Destructive` for writes that can't be undone, such as issuing an invoice. **This gating is the project's main safety feature, so reviewers check it carefully.**
+- Register tools whose change can't be undone (every `Delete` tool, and issuing an invoice) with `addConfirmed[In]()`, so the user is asked first.
 - Updates fetch the current record and change only the fields passed. Never send back a record with payments or attachments missing.
 - Use `Money` for amounts and `YYYY-MM-DD` dates. Point descriptions at the `reference` tools for valid values.
 - Return compact summaries, offer `raw: true`, and never return tokens.

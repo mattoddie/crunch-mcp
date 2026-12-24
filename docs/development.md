@@ -57,6 +57,7 @@ internal/
     ├── tools.go         # the registration framework: Def, Gate, add[In](), Money, Date, schemas
     ├── server.go        # NewServer(): server instructions, registers every toolset and the prompts
     ├── guard.go         # dry_run and the audit log for tools that change things
+    ├── confirm.go       # asking the user before final changes: addConfirmed[In](), signed request state
     ├── list.go          # the list arguments (search, fields, limit) and {total, returned, items}
     ├── helpers.go       # paging, read-modify-write merging, attachments, downloads
     ├── prompts.go       # the built-in MCP prompts
@@ -133,6 +134,10 @@ The input struct **is** the tool's argument schema:
 | `Audited` | For a `Read`-gated tool that changes the server's own state, such as logging in: its calls go in the audit log, without a `dry_run` argument. |
 | `Writes`, `Reads` | For a `Read`-gated tool that can still change things (the raw API tool with writes on): `Writes` gives it `dry_run` and audit logging like a write tool, and `Reads(args)` reports which calls only read, so they stay out of the audit log. Tools with any other gate get `dry_run` and audit logging automatically. |
 
+### Tools that ask first
+
+A tool whose change can't be undone (every `Delete` tool, and any tool with `Destructive: true`) is registered with `addConfirmed[In]()` instead of `add[In]()`. It takes one more function, before the handler, that fetches the record and returns a `question`: the text shown to the user, naming the record (with `named()`, which quotes names the model could have set) and its amount, and the record itself. The answer only counts while both are unchanged. That function should refuse whatever the handler would refuse. If the handler fetches the record again before changing it, check it with `stillAsConfirmed()`. The `confirm` argument, the signed request state and the audit log fields are added for you (`confirm.go`), and a test fails if a destructive tool doesn't ask.
+
 ### Helpers
 
 | Helper | Use it for |
@@ -146,12 +151,12 @@ The input struct **is** the tool's argument schema:
 | `Attachment` and `attachmentsBody()` | Uploads from base64, a `data:` URI, a file path or a URL, sent as the `data:` URIs Crunch requires. URLs are fetched by `fetchAttachmentURL()` in `attachurl.go`: https only, hosts and redirects checked against `CRUNCH_ATTACHMENT_URL_HOSTS`, public addresses only, with a timeout and a size cap. |
 | `invoiceItemsBody()` | Invoice lines with their amounts worked out (`invoicelines.go`): Crunch saves £0 unless each line has its `rate`, `priceExclVat` (line net), VAT and `amount`, and the invoice its totals. |
 | `fileResult()` | Downloads: images inline, other files as embedded resources, and `save_to` without overwriting. |
-| `guards.go` | Checks that apply the switches inside request bodies: `checkFields()` (raw `extra` and `changes` fields: no reminders or send flags without email, and no `id` on a create), `checkReminders()` (payment reminders need email), `checkKeepsEntries()` (updates keep payments and attachments without deletes), and `readLocalFile()`/`saveLocalFile()` (files stay inside `CRUNCH_FILES_DIR`). Use them in any new tool that takes raw fields, updates a record with payments or attachments, or touches local files. |
+| `guards.go` | Checks that apply the switches inside request bodies: `checkFields()` (raw `extra` and `changes` fields: no reminders or send flags without email, and no `id` on a create), `checkReminders()` (payment reminders need email), `checkKeepsEntries()` (updates keep payments and attachments without deletes), `checkKeepsPayments()` (invoice and expense updates keep existing payments unchanged even with deletes, because removing one asks the user), `checkNotIssuing()` (raw invoice fields can't issue it, because issuing asks the user), and `readLocalFile()`/`saveLocalFile()` (files stay inside `CRUNCH_FILES_DIR`). Use them in any new tool that takes raw fields, updates a record with payments or attachments, or touches local files. |
 
 ### Checklist for a new tool
 
 1. Put it in the right `internal/tools/<toolset>.go`. If it needs a new toolset, add it to `Toolsets` in `internal/config/config.go`, describe it in `toolsetInfo` in `cmd/gen-tool-docs/main.go`, and register it in `NewServer()`.
-2. Set its `Gate` correctly, and set `Destructive` deliberately.
+2. Set its `Gate` correctly, and set `Destructive` deliberately. If it's destructive, use `addConfirmed()` (see [Tools that ask first](#tools-that-ask-first)).
 3. For updates, fetch the current record and merge, so nothing you didn't mean to change is sent back missing. Crunch deletes invoice payments and attachments that are left out of a `PUT`.
 4. Return a **compact summary** and offer `raw: true` for the full object. Never return tokens.
 5. Write descriptions for the model: what the tool does, when to use it, which tool supplies each ID (*"see crunch_list_clients"*), units, side effects (*"this is final"*), and Crunch's own limits.

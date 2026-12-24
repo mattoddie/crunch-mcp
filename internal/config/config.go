@@ -59,6 +59,9 @@ type Tools struct {
 	// (CRUNCH_ATTACHMENT_URL_HOSTS): lower-case host names, or *.domain for any subdomain
 	// of domain. Empty disables downloading attachments from URLs.
 	AttachmentURLHosts []string
+	// StatelessHTTP is set for the http transport, which serves each request on its own:
+	// clients on protocol versions before 2026-07-28 can't be asked to confirm there.
+	StatelessHTTP bool
 }
 
 // DefaultAttachmentURLHosts is the default CRUNCH_ATTACHMENT_URL_HOSTS: SharePoint and OneDrive.
@@ -236,6 +239,7 @@ func Load(env Env) (*Config, error) {
 
 	var err error
 	t := &cfg.Tools
+	t.StatelessHTTP = cfg.Transport == "http"
 	if t.AllowWrites, err = boolValue("CRUNCH_ALLOW_WRITES", get("CRUNCH_ALLOW_WRITES"), false); err != nil {
 		return nil, err
 	}

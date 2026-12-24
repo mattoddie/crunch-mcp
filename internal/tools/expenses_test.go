@@ -157,25 +157,25 @@ func TestExpensePaymentsKeepExistingData(t *testing.T) {
 		t.Errorf("overpayment warning: %v", res["warning"])
 	}
 
-	env.obj("crunch_remove_expense_payment", map[string]any{"expense_id": 77, "payment_id": 300})
+	env.obj("crunch_remove_expense_payment", map[string]any{"expense_id": 77, "payment_id": 300, "confirm": true})
 	if p := env.mock.Last("PUT").Body.(Obj)["supplierPayments"].([]any); len(p) != 0 {
 		t.Errorf("payment not removed: %v", p)
 	}
-	if msg := env.callErr("crunch_remove_expense_payment", map[string]any{"expense_id": 77, "payment_id": 1}); !strings.Contains(msg, "no payment 1") {
+	if msg := env.callErr("crunch_remove_expense_payment", map[string]any{"expense_id": 77, "payment_id": 1, "confirm": true}); !strings.Contains(msg, "no payment 1") {
 		t.Errorf("unknown payment: %s", msg)
 	}
 	// Leaving out payment_id no longer removes every payment.
 	puts := len(env.mock.Requests())
-	if msg := env.callErr("crunch_remove_expense_payment", map[string]any{"expense_id": 77}); !strings.Contains(msg, "all=true") {
+	if msg := env.callErr("crunch_remove_expense_payment", map[string]any{"expense_id": 77, "confirm": true}); !strings.Contains(msg, "all=true") {
 		t.Errorf("no payment_id: %s", msg)
 	}
-	if msg := env.callErr("crunch_remove_expense_payment", map[string]any{"expense_id": 77, "payment_id": 300, "all": true}); !strings.Contains(msg, "not both") {
+	if msg := env.callErr("crunch_remove_expense_payment", map[string]any{"expense_id": 77, "payment_id": 300, "all": true, "confirm": true}); !strings.Contains(msg, "not both") {
 		t.Errorf("both: %s", msg)
 	}
 	if len(env.mock.Requests()) != puts {
 		t.Error("a refused removal reached Crunch")
 	}
-	env.obj("crunch_remove_expense_payment", map[string]any{"expense_id": 77, "all": true})
+	env.obj("crunch_remove_expense_payment", map[string]any{"expense_id": 77, "all": true, "confirm": true})
 	if p := env.mock.Last("PUT").Body.(Obj)["supplierPayments"].([]any); len(p) != 0 {
 		t.Errorf("all payments not removed: %v", p)
 	}

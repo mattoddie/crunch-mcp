@@ -143,7 +143,17 @@ func (l *auditLog) record(tool string, args map[string]any, call *crunch.Call, r
 	if p := call.Intercepted(); p != nil {
 		entry["previewed"] = Obj{"method": p.Method, "path": p.Path}
 	}
-	if tr, ok := res.(*mcp.CallToolResult); ok && tr != nil && tr.IsError {
+	switch call.Confirmation() {
+	case "user", "argument":
+		entry["confirmed_by"] = call.Confirmation()
+	}
+	if tr, ok := res.(*mcp.CallToolResult); ok && tr != nil && len(tr.InputRequests) > 0 {
+		entry["outcome"] = "asked_user"
+	} else if call.Confirmation() == "declined" {
+		// On stdio with older clients the question and the answer happen inside this one
+		// call, so the declined result is all the log sees: say what it means.
+		entry["outcome"] = "declined"
+	} else if ok && tr != nil && tr.IsError {
 		msg := ""
 		if len(tr.Content) > 0 {
 			if t, ok := tr.Content[0].(*mcp.TextContent); ok {

@@ -19,7 +19,8 @@ func instructions(opts config.Tools) string {
 		"Amounts are in GBP. Look up valid values before creating records: crunch_list_expense_types, crunch_list_vat_types, crunch_list_payment_methods, crunch_list_bank_accounts, crunch_list_suppliers and crunch_list_clients. " +
 		"List tools return compact summaries as {total, returned, items}; get tools return full records. " + listHelp
 	if opts.AllowWrites {
-		s += "Write tools are enabled: confirm amounts, dates and VAT treatment with the user before creating or changing records, and before issuing an invoice (issued invoices are final). " +
+		s += "Write tools are enabled: confirm amounts, dates and VAT treatment with the user before creating or changing records. " +
+			"Issuing an invoice (final) and deleting records ask the user to confirm through the client; if the client can't ask, they need confirm: true, which you should only pass once the user has agreed to that exact change. " +
 			"Tools that change things take dry_run: true to preview the request without sending it; use it to show the user what will change. "
 	} else {
 		s += "The server is read-only; write tools are disabled (CRUNCH_ALLOW_WRITES=false). "
@@ -36,7 +37,7 @@ func NewServer(client *crunch.Client, opts config.Tools, registered map[string]I
 	s := mcp.NewServer(&mcp.Implementation{Name: Name, Version: Version}, &mcp.ServerOptions{Instructions: instructions(opts)})
 	probe := &Context{Client: client, Tools: opts, available: map[string]bool{}, probe: true}
 	registerTools(probe)
-	c := &Context{Server: s, Client: client, Tools: opts, Registered: registered, guarded: map[string]guard{}, audit: newAuditLog(opts.AuditLog), available: probe.available}
+	c := &Context{Server: s, Client: client, Tools: opts, Registered: registered, guarded: map[string]guard{}, audit: newAuditLog(opts.AuditLog), available: probe.available, confirm: newConfirmState()}
 	s.AddReceivingMiddleware(c.guardMiddleware)
 	registerTools(c)
 	registerPrompts(s)

@@ -323,6 +323,9 @@ func registerInvoices(c *Context) {
 		if err := c.checkFields(a.Extra, true); err != nil {
 			return nil, err
 		}
+		if err := checkNotIssuing(a.Extra); err != nil {
+			return nil, err
+		}
 		lineType := a.LineItemType
 		if lineType == "" {
 			lineType = "SIMPLE"
@@ -373,6 +376,9 @@ func registerInvoices(c *Context) {
 		if err := c.checkFields(a.Changes, false); err != nil {
 			return nil, err
 		}
+		if err := checkNotIssuing(a.Changes); err != nil {
+			return nil, err
+		}
 		current, err := getInvoice(ctx, a.InvoiceID)
 		if err != nil {
 			return nil, err
@@ -407,6 +413,9 @@ func registerInvoices(c *Context) {
 		if err := c.checkKeepsEntries(current, body); err != nil {
 			return nil, err
 		}
+		if err := checkKeepsPayments(current, body, "crunch_remove_invoice_payment"); err != nil {
+			return nil, err
+		}
 		updated, err := putInvoice(ctx, a.InvoiceID, body)
 		if err != nil {
 			return nil, err
@@ -414,10 +423,18 @@ func registerInvoices(c *Context) {
 		return summarizeInvoiceFull(updated), nil
 	})
 
-	add(c, Def{
+	addConfirmed(c, Def{
 		Toolset: "invoices", Name: "crunch_issue_invoice", Title: "Issue invoice",
 		Description: "Issue a draft sales invoice: it gets its invoice number and is posted to your accounts. This is final (correct mistakes afterwards with a credit note in Crunch). It does not email the customer" + c.ifTool("crunch_email_invoice", "; use crunch_email_invoice for that") + ".",
 		Gate:        Write, Destructive: boolPtr(true),
+	}, func(ctx context.Context, a invoiceIDArgs) (question, error) {
+		i, err := getInvoice(ctx, a.InvoiceID)
+		if err != nil {
+			return question{}, err
+		}
+		return question{fmt.Sprintf("Issue invoice%s%s%s%s? Issuing is final: mistakes need a credit note.",
+			firstNonEmpty(named(crunch.Str(i, "invoiceNumber")), fmt.Sprintf(" draft %d", a.InvoiceID)), prefixed(" to", named(crunch.Str(i, "customer", "name"))),
+			prefixed(" for ", money(i, i, "grossAmount")), prefixed(", due ", crunch.Str(i, "dueDate"))), i}, nil
 	}, func(ctx context.Context, a invoiceIDArgs) (any, error) {
 		var issued Obj
 		if err := cl.Post(ctx, path("/invoices/%d/issue", a.InvoiceID), nil, nil, &issued); err != nil {
@@ -480,32 +497,32 @@ func registerInvoices(c *Context) {
 		return out, nil
 	})
 
-	add(c, Def{
+	addConfirmed(c, Def{
 		Toolset: "invoices", Name: "crunch_remove_invoice_payment", Title: "Remove invoice payment",
 		Description: "Remove a recorded customer payment from an invoice (for example one entered by mistake). Reconciled payments can't be removed.",
 		Gate:        Delete,
+	}, func(ctx context.Context, a removeInvoicePaymentArgs) (question, error) {
+		i, err := getInvoice(ctx, a.InvoiceID)
+		if err != nil {
+			return question{}, err
+		}
+		p, _, err := invoicePaymentToRemove(i, a)
+		if err != nil {
+			return question{}, err
+		}
+		return question{fmt.Sprintf("Remove the %s payment%s from invoice%s%s? The invoice will show that amount as owed again.",
+			money(p, i, "amount"), prefixed(" dated ", crunch.Str(p, "date")), firstNonEmpty(named(crunch.Str(i, "invoiceNumber")), fmt.Sprintf(" %d", a.InvoiceID)), prefixed(" to", named(crunch.Str(i, "customer", "name")))), i}, nil
 	}, func(ctx context.Context, a removeInvoicePaymentArgs) (any, error) {
 		current, err := getInvoice(ctx, a.InvoiceID)
 		if err != nil {
 			return nil, err
 		}
-		var keep []any
-		var removed Obj
-		for _, p := range crunch.List(current, "payments") {
-			if crunch.ID(p, "id") == a.PaymentID {
-				removed = p
-			} else {
-				keep = append(keep, p)
-			}
+		if err := stillAsConfirmed(ctx, "invoice", current); err != nil {
+			return nil, err
 		}
-		if removed == nil {
-			return nil, fmt.Errorf("invoice %d has no payment %d", a.InvoiceID, a.PaymentID)
-		}
-		if crunch.Bool(removed, "reconciled") {
-			return nil, errors.New("reconciled payments can't be removed; unreconcile it in Crunch first")
-		}
-		if keep == nil {
-			keep = []any{}
+		removed, keep, err := invoicePaymentToRemove(current, a)
+		if err != nil {
+			return nil, err
 		}
 		current["payments"] = keep
 		updated, err := putInvoice(ctx, a.InvoiceID, current)
@@ -552,14 +569,46 @@ func registerInvoices(c *Context) {
 		return Obj{"invoice_id": a.InvoiceID, "attachments": summarizeInvoiceFull(updated)["attachments"]}, nil
 	})
 
-	add(c, Def{
+	addConfirmed(c, Def{
 		Toolset: "invoices", Name: "crunch_delete_invoice", Title: "Delete invoice",
 		Description: "Delete a sales invoice. Usually only drafts can be deleted (see `deletable` in crunch_get_invoice); issued invoices are corrected with credit notes in Crunch.",
 		Gate:        Delete,
+	}, func(ctx context.Context, a invoiceIDArgs) (question, error) {
+		i, err := getInvoice(ctx, a.InvoiceID)
+		if err != nil {
+			return question{}, err
+		}
+		kind, number := "invoice", crunch.Str(i, "invoiceNumber")
+		if number == "" {
+			kind = "draft invoice"
+		}
+		return question{deleteQuestion(kind, number, a.InvoiceID,
+			prefixed(" to", named(crunch.Str(i, "customer", "name")))+prefixed(" for ", money(i, i, "grossAmount"))), i}, nil
 	}, func(ctx context.Context, a invoiceIDArgs) (any, error) {
 		if err := cl.Delete(ctx, path("/invoices/%d", a.InvoiceID), nil, nil); err != nil {
 			return nil, err
 		}
 		return Obj{"invoice_id": a.InvoiceID, "deleted": true}, nil
 	})
+}
+
+// invoicePaymentToRemove finds the payment to remove and the payments to keep, refusing a
+// payment the invoice doesn't have or one that's reconciled. The question and the change
+// both use it, so the user is never asked about a removal that would fail.
+func invoicePaymentToRemove(i Obj, a removeInvoicePaymentArgs) (removed Obj, keep []any, err error) {
+	keep = []any{}
+	for _, p := range crunch.List(i, "payments") {
+		if crunch.ID(p, "id") == a.PaymentID {
+			removed = p
+		} else {
+			keep = append(keep, p)
+		}
+	}
+	if removed == nil {
+		return nil, nil, fmt.Errorf("invoice %d has no payment %d", a.InvoiceID, a.PaymentID)
+	}
+	if crunch.Bool(removed, "reconciled") {
+		return nil, nil, errors.New("reconciled payments can't be removed; unreconcile it in Crunch first")
+	}
+	return removed, keep, nil
 }

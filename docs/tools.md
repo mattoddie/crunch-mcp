@@ -273,22 +273,24 @@ Add a credit card to Crunch so expenses can be paid from it. Set its opening bal
 
 🔴 delete · destructive
 
-Permanently delete a bank account. Only possible when nothing is recorded against it (see `deletable` in crunch_get_bank_account); archive it otherwise.
+Permanently delete a bank account. Only possible when nothing is recorded against it (see `deletable` in crunch_get_bank_account); archive it otherwise. Asks the user to confirm first, showing what will change (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `bank_account_id` | integer | yes | Bank account ID (see crunch_list_bank_accounts) |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 | `dry_run` | boolean |  | Preview: return the request that would be sent (for an update, the fields that would change) without sending it |
 
 ### crunch_delete_credit_card
 
 🔴 delete · destructive
 
-Permanently delete a credit card. Only possible when nothing is recorded against it; archive it otherwise.
+Permanently delete a credit card. Only possible when nothing is recorded against it; archive it otherwise. Asks the user to confirm first, showing what will change (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `credit_card_id` | integer | yes | Credit card ID (see crunch_list_credit_cards) |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 | `dry_run` | boolean |  | Preview: return the request that would be sent (for an update, the fields that would change) without sending it |
 
 ### crunch_get_bank_account
@@ -476,11 +478,12 @@ Create a client (customer) to invoice. A name and a billing address with line1, 
 
 🔴 delete · destructive
 
-Delete a client (customer). Crunch refuses if the client has invoices.
+Delete a client (customer). Crunch refuses if the client has invoices. Asks the user to confirm first, showing what will change (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `client_id` | integer | yes | Client (customer) ID (see crunch_list_clients) |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 | `dry_run` | boolean |  | Preview: return the request that would be sent (for an update, the fields that would change) without sending it |
 
 ### crunch_get_client
@@ -561,11 +564,12 @@ Create a supplier. Only company_name is required; a default expense_type makes n
 
 🔴 delete · destructive
 
-Delete a supplier. Only possible when it has no expenses (see `deletable`); archive it with crunch_update_supplier otherwise.
+Delete a supplier. Only possible when it has no expenses (see `deletable`); archive it with crunch_update_supplier otherwise. Asks the user to confirm first, showing what will change (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `supplier_id` | integer | yes | Supplier ID (see crunch_list_suppliers) |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 | `dry_run` | boolean |  | Preview: return the request that would be sent (for an update, the fields that would change) without sending it |
 
 ### crunch_get_supplier
@@ -705,11 +709,12 @@ Record an expense: who it was from, the date, one or more lines (expense type, V
 
 🔴 delete · destructive
 
-Permanently delete an expense with its lines, payments and attachments. Not possible for reconciled expenses or those in a closed year.
+Permanently delete an expense with its lines, payments and attachments. Not possible for reconciled expenses or those in a closed year. Asks the user to confirm first, showing what will change (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `expense_id` | integer | yes | Expense ID (see crunch_list_expenses) |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 | `dry_run` | boolean |  | Preview: return the request that would be sent (for an update, the fields that would change) without sending it |
 
 ### crunch_download_expense_attachment
@@ -783,12 +788,13 @@ List expenses (purchases, receipts and bills), newest first, filtered by supplie
 
 🔴 delete · destructive
 
-Remove a payment from an expense (or all of its payments with all=true), leaving the expense itself (it becomes unpaid or part-paid). Reconciled payments can't be removed. See crunch_get_expense for payment IDs.
+Remove a payment from an expense (or all of its payments with all=true), leaving the expense itself (it becomes unpaid or part-paid). Reconciled payments can't be removed. See crunch_get_expense for payment IDs. Asks the user to confirm first, showing what will change (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `expense_id` | integer | yes | Expense ID (see crunch_list_expenses) |
 | `all` | boolean |  | Remove every payment of the expense instead of one; payment_id must then be left out |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 | `dry_run` | boolean |  | Preview: return the request that would be sent (for an update, the fields that would change) without sending it |
 | `payment_id` | integer |  | Payment to remove (see crunch_get_expense). Required unless all is true |
 
@@ -868,11 +874,12 @@ Set up a recurring expense: a template expense (supplier, lines, optional paymen
 
 🔴 delete · destructive
 
-Delete a recurring expense so no more expenses are created from it. Expenses it already created are kept. To pause it instead, use crunch_update_recurring_expense with enabled=false.
+Delete a recurring expense so no more expenses are created from it. Expenses it already created are kept. To pause it instead, use crunch_update_recurring_expense with enabled=false. Asks the user to confirm first, showing what will change (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `recurring_expense_id` | integer | yes | Recurring expense ID (see crunch_list_recurring_expenses) |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 | `dry_run` | boolean |  | Preview: return the request that would be sent (for an update, the fields that would change) without sending it |
 
 ### crunch_get_recurring_expense
@@ -1018,11 +1025,12 @@ Create a draft sales invoice for a client: date, lines (description, unit price 
 
 🔴 delete · destructive
 
-Delete a sales invoice. Usually only drafts can be deleted (see `deletable` in crunch_get_invoice); issued invoices are corrected with credit notes in Crunch.
+Delete a sales invoice. Usually only drafts can be deleted (see `deletable` in crunch_get_invoice); issued invoices are corrected with credit notes in Crunch. Asks the user to confirm first, showing what will change (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `invoice_id` | integer | yes | Invoice ID (see crunch_list_invoices); not the invoice number |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 | `dry_run` | boolean |  | Preview: return the request that would be sent (for an update, the fields that would change) without sending it |
 
 ### crunch_download_invoice_attachment
@@ -1114,11 +1122,12 @@ Get sales invoice totals: with no filters, everything invoiced and still outstan
 
 🟠 write · destructive
 
-Issue a draft sales invoice: it gets its invoice number and is posted to your accounts. This is final (correct mistakes afterwards with a credit note in Crunch). It does not email the customer; use crunch_email_invoice for that.
+Issue a draft sales invoice: it gets its invoice number and is posted to your accounts. This is final (correct mistakes afterwards with a credit note in Crunch). It does not email the customer; use crunch_email_invoice for that. Asks the user to confirm first, showing what will change (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `invoice_id` | integer | yes | Invoice ID (see crunch_list_invoices); not the invoice number |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 | `dry_run` | boolean |  | Preview: return the request that would be sent (for an update, the fields that would change) without sending it |
 
 ### crunch_list_invoices
@@ -1144,12 +1153,13 @@ List sales invoices, newest first: number, customer, dates, status, amounts and 
 
 🔴 delete · destructive
 
-Remove a recorded customer payment from an invoice (for example one entered by mistake). Reconciled payments can't be removed.
+Remove a recorded customer payment from an invoice (for example one entered by mistake). Reconciled payments can't be removed. Asks the user to confirm first, showing what will change (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `invoice_id` | integer | yes | Invoice ID (see crunch_list_invoices) |
 | `payment_id` | integer | yes | Payment to remove (see crunch_get_invoice) |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 | `dry_run` | boolean |  | Preview: return the request that would be sent (for an update, the fields that would change) without sending it |
 
 ### crunch_update_invoice

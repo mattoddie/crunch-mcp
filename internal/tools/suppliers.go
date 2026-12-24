@@ -128,10 +128,16 @@ func registerSuppliers(c *Context) {
 		return out, cl.Put(ctx, p, nil, pinID(deepMerge(current, set(a.body(a.CompanyName), "archived", a.Archived)), a.SupplierID), &out)
 	})
 
-	add(c, Def{
+	addConfirmed(c, Def{
 		Toolset: "suppliers", Name: "crunch_delete_supplier", Title: "Delete supplier",
 		Description: "Delete a supplier. Only possible when it has no expenses (see `deletable`); archive it with crunch_update_supplier otherwise.",
 		Gate:        Delete,
+	}, func(ctx context.Context, a supplierIDArgs) (question, error) {
+		o, err := fetch(ctx, c, path("/expenses/suppliers/%d", a.SupplierID))
+		if err != nil {
+			return question{}, err
+		}
+		return question{deleteQuestion("supplier", crunch.Str(o, "companyName"), a.SupplierID, ""), o}, nil
 	}, func(ctx context.Context, a supplierIDArgs) (any, error) {
 		if err := cl.Delete(ctx, path("/expenses/suppliers/%d", a.SupplierID), nil, nil); err != nil {
 			return nil, err

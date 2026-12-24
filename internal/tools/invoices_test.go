@@ -123,7 +123,7 @@ func TestInvoicePayments(t *testing.T) {
 	if len(body["attachments"].([]any)) != 1 || len(body["items"].([]any)) != 1 {
 		t.Error("existing attachments and items must be sent back")
 	}
-	if msg := env.callErr("crunch_remove_invoice_payment", map[string]any{"invoice_id": 500, "payment_id": 600}); !strings.Contains(msg, "reconciled") {
+	if msg := env.callErr("crunch_remove_invoice_payment", map[string]any{"invoice_id": 500, "payment_id": 600, "confirm": true}); !strings.Contains(msg, "reconciled") {
 		t.Errorf("reconciled payment removal: %s", msg)
 	}
 }
@@ -132,7 +132,7 @@ func TestIssueAndEmailInvoice(t *testing.T) {
 	env := newEnv(t)
 	env.mock.On("GET", "/invoices/500", func(crunchtest.Request, []string) (int, any) { return 200, jsonObj(t, invoiceFixture) })
 	env.mock.On("POST", "/invoices/500/issue", func(crunchtest.Request, []string) (int, any) { return 200, jsonObj(t, invoiceFixture) })
-	if res := env.obj("crunch_issue_invoice", map[string]any{"invoice_id": 500}); res["status"] != "ISSUED" {
+	if res := env.obj("crunch_issue_invoice", map[string]any{"invoice_id": 500, "confirm": true}); res["status"] != "ISSUED" {
 		t.Errorf("issue: %v", res)
 	}
 	res := env.obj("crunch_email_invoice", map[string]any{"invoice_id": 500, "subject": "Invoice", "include_attachments": true})

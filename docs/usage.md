@@ -140,7 +140,17 @@ The server includes six prompts. Each one is a ready-made, multi-step request th
 
 ## Making changes
 
-With `CRUNCH_ALLOW_WRITES=true` the assistant can change your books. The server tells the model to confirm amounts, dates and VAT treatment with you before creating or changing records, and before issuing an invoice. Good clients also ask before running tools marked *destructive*. It's still a good habit to ask for a plan first: *"What would you record? Don't do it yet."*, or for a [dry run](#previewing-changes-with-dry_run).
+With `CRUNCH_ALLOW_WRITES=true` the assistant can change your books. The server tells the model to confirm amounts, dates and VAT treatment with you before creating or changing records, and asks you itself before anything final (see below). Good clients also ask before running tools marked *destructive*. It's still a good habit to ask for a plan first: *"What would you record? Don't do it yet."*, or for a [dry run](#previewing-changes-with-dry_run).
+
+### Confirming final changes
+
+Issuing an invoice is final, and deletes can't be undone. So `crunch_issue_invoice` and the delete and remove-payment tools (`crunch_delete_invoice`, `crunch_remove_invoice_payment`, `crunch_delete_expense`, `crunch_remove_expense_payment`, `crunch_delete_client`, `crunch_delete_supplier`, `crunch_delete_bank_account`, `crunch_delete_credit_card` and `crunch_delete_recurring_expense`) ask you before going ahead. Your MCP client shows the question, built from the record in Crunch:
+
+> Issue invoice draft 500 to "Example Customer Ltd" for 1200.00? Issuing is final: mistakes need a credit note.
+
+Tick the box and accept to go ahead. Declining or dismissing it changes nothing, and the model is told not to try again unless you ask. The answer only counts once, for that exact call, and only while the record is as you were shown it: if the model changes the arguments, or the record changes before you answer, you're asked again. Amounts in another currency show it, such as `300.00 EUR`.
+
+This uses MCP *elicitation*. It works over stdio with clients that support elicitation, and over HTTP with clients on MCP protocol version 2026-07-28 or later. Older clients over HTTP can't be asked, because the server answers each HTTP request on its own. Over HTTP the answer must reach the same server process that asked, so run one instance: after a restart in between, or behind a load balancer with several, you're simply asked again. Where the client can't ask, these tools need `confirm: true` instead, which the model should only pass once you've agreed. The raw API tool (`crunch_api_request`, in the opt-in `raw` toolset) never asks, so leave it off if you rely on confirmations. Updating an invoice or expense can't drop or change its existing payments, even with deletes on: use the remove-payment tools, which ask. Raw fields can't set an invoice's `status` or `issued` either. With deletes on, updates can still drop attachments, or a recurring expense's payment template, through raw `changes` without asking.
 
 ### Previewing changes with `dry_run`
 
@@ -176,7 +186,7 @@ Amounts are in pounds and can be given as numbers (`120`) or decimal strings (`"
 
 Payments and attachments have their own tools, which also keep what's already there: `crunch_add_expense_payment`, `crunch_add_invoice_payment`, `crunch_add_expense_attachment` and `crunch_add_invoice_attachment`.
 
-Some arguments replace a whole list: `line_items` on an expense and `items` on an invoice replace all existing lines, and a new `billing_address` replaces the whole address. For fields without their own argument, `changes` (on updates) and `extra` (on creates) take Crunch's own field names and are merged in last. Without `CRUNCH_ALLOW_DELETES`, an update whose `changes` would drop an existing payment or attachment is refused, and without `CRUNCH_ALLOW_EMAIL`, so is anything that turns on payment reminders.
+Some arguments replace a whole list: `line_items` on an expense and `items` on an invoice replace all existing lines, and a new `billing_address` replaces the whole address. For fields without their own argument, `changes` (on updates) and `extra` (on creates) take Crunch's own field names and are merged in last. Without `CRUNCH_ALLOW_DELETES`, an update whose `changes` would drop an existing payment or attachment is refused (for the payments of an invoice or expense, with it too), and without `CRUNCH_ALLOW_EMAIL`, so is anything that turns on payment reminders.
 
 ### Invoice amounts
 

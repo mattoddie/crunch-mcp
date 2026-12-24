@@ -148,10 +148,17 @@ func registerRecurring(c *Context) {
 		return out, cl.Put(ctx, p, nil, body, &out)
 	})
 
-	add(c, Def{
+	addConfirmed(c, Def{
 		Toolset: "recurring", Name: "crunch_delete_recurring_expense", Title: "Delete recurring expense",
 		Description: "Delete a recurring expense so no more expenses are created from it. Expenses it already created are kept. To pause it instead, use crunch_update_recurring_expense with enabled=false.",
 		Gate:        Delete,
+	}, func(ctx context.Context, a recurringIDArgs) (question, error) {
+		o, err := fetch(ctx, c, path("/expenses/recurring-expenses/%d", a.RecurringExpenseID))
+		if err != nil {
+			return question{}, err
+		}
+		return question{deleteQuestion("recurring expense", firstNonEmpty(crunch.Str(o, "supplier", "companyName"), crunch.Str(o, "supplierName")), a.RecurringExpenseID,
+			"; expenses it already created are kept"), o}, nil
 	}, func(ctx context.Context, a recurringIDArgs) (any, error) {
 		if err := cl.Delete(ctx, path("/expenses/recurring-expenses/%d", a.RecurringExpenseID), nil, nil); err != nil {
 			return nil, err
