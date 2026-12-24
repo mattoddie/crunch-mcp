@@ -33,6 +33,13 @@ type confirmTestArgs struct {
 // client has no elicitation support).
 func newConfirmFixture(t *testing.T, answer *mcp.ElicitResult, auditLog ...string) *confirmFixture {
 	t.Helper()
+	return newConfirmFixtureVersion(t, "", answer, auditLog...)
+}
+
+// newConfirmFixtureVersion is newConfirmFixture with a client on the given protocol
+// version ("": the latest).
+func newConfirmFixtureVersion(t *testing.T, version string, answer *mcp.ElicitResult, auditLog ...string) *confirmFixture {
+	t.Helper()
 	f := &confirmFixture{}
 	s := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0"}, nil)
 	opts := config.Tools{AllowWrites: true, Toolsets: map[string]bool{"test": true}}
@@ -71,7 +78,7 @@ func newConfirmFixture(t *testing.T, answer *mcp.ElicitResult, auditLog ...strin
 			return answer, nil
 		}}
 	}
-	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, copts).Connect(ctx, ct, nil)
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, copts).Connect(ctx, ct, &mcp.ClientSessionOptions{ProtocolVersion: version})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -366,5 +373,43 @@ func TestConfirmAuditsWhoConfirmed(t *testing.T) {
 				t.Fatalf("audit log:\n%s", b)
 			}
 		})
+	}
+}
+
+// Clients on protocol versions before 2026-07-28 get an elicitation/create request instead
+// of a multi round-trip result.
+func TestConfirmLegacyProtocol(t *testing.T) {
+	for _, version := range []string{"2025-11-25", "2025-06-18"} {
+		for _, tc := range []struct {
+			answer *mcp.ElicitResult
+			ran    int
+		}{{accept(true), 1}, {&mcp.ElicitResult{Action: "decline"}, 0}} {
+			t.Run(version+" "+tc.answer.Action, func(t *testing.T) {
+				f := newConfirmFixtureVersion(t, version, tc.answer)
+				if got := f.session.InitializeResult().ProtocolVersion; got != version {
+					t.Fatalf("negotiated %s, want %s", got, version)
+				}
+				res, _ := f.call(t, map[string]any{"id": 7})
+				if res.IsError || len(f.asked) != 1 || f.ran != tc.ran {
+					t.Fatalf("asked %d times, ran %d (want %d): %s", len(f.asked), f.ran, tc.ran, f.text(res))
+				}
+			})
+		}
+	}
+}
+
+// An accept sent without having been asked must lead to the question, not the change.
+func TestConfirmUnaskedAnswerIsAsked(t *testing.T) {
+	f := newConfirmFixture(t, &mcp.ElicitResult{Action: "decline"})
+	for _, state := range []string{"", "forged.state"} {
+		f.asked = nil
+		_, err := f.session.CallTool(context.Background(), &mcp.CallToolParams{Name: "test_change", Arguments: map[string]any{"id": 7},
+			InputResponses: mcp.InputResponseMap{confirmKey: accept(true)}, RequestState: state})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(f.asked) != 1 || f.ran != 0 {
+			t.Fatalf("state %q: asked %d times, ran %d", state, len(f.asked), f.ran)
+		}
 	}
 }

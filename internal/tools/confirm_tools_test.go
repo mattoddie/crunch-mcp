@@ -123,6 +123,10 @@ func TestConfirmedToolsSayTheyAsk(t *testing.T) {
 		props, _ := tool.InputSchema.(map[string]any)["properties"].(map[string]any)
 		_, hasConfirm := props["confirm"]
 		says := strings.Contains(tool.Description, "Asks the user to confirm")
+		// The raw API tool is the one documented exception.
+		if d := tool.Annotations.DestructiveHint; d != nil && *d && !hasConfirm && tool.Name != "crunch_api_request" {
+			t.Errorf("%s is destructive but doesn't ask: register it with addConfirmed", tool.Name)
+		}
 		if want[tool.Name] {
 			found++
 			if !hasConfirm || !says {
@@ -200,6 +204,12 @@ func TestConfirmQuestionWording(t *testing.T) {
 			"Remove the 100.00 EUR payment dated 2026-12-20 from invoice INV-2 to Example GmbH?"},
 		{"issue in euros", "crunch_issue_invoice", "/invoices/501", euroInvoice, map[string]any{"invoice_id": 501},
 			"Issue invoice INV-2 to Example GmbH for 300.00 EUR?"},
+		{"all payments of an expense", "crunch_remove_expense_payment", "/expenses/600", Obj{"id": 600, "supplier": Obj{"companyName": "Example Supplies"},
+			"supplierPayments": []any{Obj{"id": 4, "amount": 42.5}, Obj{"id": 5, "amount": 100}}}, map[string]any{"expense_id": 600, "all": true},
+			"Remove all payments (2, 142.50 in total) from expense 600 from Example Supplies? It will show as unpaid."},
+		{"all payments, one without an amount", "crunch_remove_expense_payment", "/expenses/600",
+			Obj{"id": 600, "supplierPayments": []any{Obj{"id": 4, "amount": 42.5}, Obj{"id": 5}}}, map[string]any{"expense_id": 600, "all": true},
+			"Remove all payments (2) from expense 600? It will show as unpaid."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var asked []string

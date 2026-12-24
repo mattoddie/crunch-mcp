@@ -258,6 +258,20 @@ func (a removeExpensePaymentArgs) split(e Obj) (removed []Obj, keep []any, err e
 	return removed, keep, nil
 }
 
+// paymentsTotal is the total of payments of expense e for a question ("142.50 in total"),
+// or "" when any of them lacks an amount.
+func paymentsTotal(payments []Obj, e Obj) string {
+	var total float64
+	for _, p := range payments {
+		n, ok := crunch.Num(p, "amount")
+		if !ok {
+			return ""
+		}
+		total += n
+	}
+	return fmt.Sprintf("%.2f%s in total", total, currencySuffix(e))
+}
+
 type addAttachmentArgs struct {
 	ExpenseID   int64        `json:"expense_id" jsonschema:"Expense ID (see crunch_list_expenses)"`
 	Attachments []Attachment `json:"attachments" jsonschema:"Files to attach"`
@@ -521,7 +535,7 @@ func registerExpenses(c *Context) {
 		}
 		what := fmt.Sprintf("expense %d%s%s", a.ExpenseID, prefixed(" from ", crunch.Str(e, "supplier", "companyName")), prefixed(" dated ", crunch.Str(e, "postingDate")))
 		if a.All {
-			return question{fmt.Sprintf("Remove every payment from %s? It will show as unpaid.", what), e}, nil
+			return question{fmt.Sprintf("Remove all payments (%d%s) from %s? It will show as unpaid.", len(removed), prefixed(", ", paymentsTotal(removed, e)), what), e}, nil
 		}
 		p := removed[0]
 		return question{fmt.Sprintf("Remove the %s payment%s from %s?", money(p, e, "amount"), prefixed(" dated ", crunch.Str(p, "date")), what), e}, nil
