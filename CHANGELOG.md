@@ -8,12 +8,13 @@ For crunch-mcp, the "public API" is the set of tool names, their arguments, the 
 
 ### Added
 
-- Issuing an invoice and the nine delete and remove-payment tools ask you to confirm through your MCP client (elicitation) before going ahead, showing the record from Crunch: the invoice number, customer, total and due date, or the record's name and amount. Declining changes nothing. The answer counts once, only for that exact call and only while the record is as it was shown (if it changes in the meantime, you're asked again), and expires after 10 minutes. It works over stdio, and over HTTP for clients on MCP protocol 2026-07-28 or later. Dry runs never ask, and nor do the opt-in raw API tool or updates whose raw `changes` drop payments or attachments (possible only with deletes on).
+- Issuing an invoice and the nine delete and remove-payment tools ask you to confirm through your MCP client (elicitation) before going ahead, showing the record from Crunch: the invoice number, customer, total and due date, or the record's name and amount. Declining changes nothing. The answer counts once, only for that exact call and only while the record is as it was shown (if it changes in the meantime, you're asked again), and expires after 10 minutes. It works over stdio, and over HTTP for clients on MCP protocol 2026-07-28 or later. Dry runs never ask, and nor do the opt-in raw API tool or updates whose raw `changes` drop attachments or a recurring expense's payment template (possible only with deletes on).
 - The audit log records `asked_user` for a call that asked you to confirm and `declined` when you said no, and `confirmed_by` (`user`, or `argument` for `confirm: true`) when a confirmed change went ahead.
 
 ### Changed
 
 - **Breaking:** where the client can't ask you (no elicitation support, or an older client over HTTP), `crunch_issue_invoice`, `crunch_delete_invoice`, `crunch_remove_invoice_payment`, `crunch_delete_expense`, `crunch_remove_expense_payment`, `crunch_delete_client`, `crunch_delete_supplier`, `crunch_delete_bank_account`, `crunch_delete_credit_card` and `crunch_delete_recurring_expense` now need `confirm: true`.
+- **Breaking:** `crunch_update_invoice` and `crunch_update_expense` refuse `changes` that would drop existing payments, even with `CRUNCH_ALLOW_DELETES=true`. Use `crunch_remove_invoice_payment` or `crunch_remove_expense_payment`, which ask you first.
 - The website and docs moved to [mcp.mattoddie.dev/crunch](https://mcp.mattoddie.dev/crunch/), next to the other MCP servers. The old address, crunch-mcp.mattoddie.dev, redirects there.
 
 ## [0.8.1] - 2026-12-12

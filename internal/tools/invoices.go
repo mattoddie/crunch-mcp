@@ -407,6 +407,9 @@ func registerInvoices(c *Context) {
 		if err := c.checkKeepsEntries(current, body); err != nil {
 			return nil, err
 		}
+		if err := checkKeepsPayments(current, body, "crunch_remove_invoice_payment"); err != nil {
+			return nil, err
+		}
 		updated, err := putInvoice(ctx, a.InvoiceID, body)
 		if err != nil {
 			return nil, err

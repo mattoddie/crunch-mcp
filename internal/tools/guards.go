@@ -99,6 +99,9 @@ func checkNoID(v any, where string) error {
 // keptLists are the lists Crunch replaces wholesale on an update, deleting any entry left out.
 var keptLists = []string{"payments", "supplierPayments", "customerPayments", "attachments"}
 
+// paymentLists are the keptLists that hold payments.
+var paymentLists = keptLists[:3]
+
 // checkKeepsEntries refuses an update body that would drop existing payments or
 // attachments of current, unless deletes are allowed. A list left out of the
 // body counts as dropping its entries.
@@ -106,14 +109,27 @@ func (c *Context) checkKeepsEntries(current, body Obj) error {
 	if c.AllowDeletes {
 		return nil
 	}
+	return checkKeeps(current, body, keptLists, "Delete access is disabled (CRUNCH_ALLOW_DELETES=false): send the existing entries back as the API returned them")
+}
+
+// checkKeepsPayments refuses an update body that would drop existing payments of current,
+// even with deletes allowed: removing a payment asks the user first, which removeTool does.
+// It comes after checkKeepsEntries, whose message fits when deletes are off.
+func checkKeepsPayments(current, body Obj, removeTool string) error {
+	return checkKeeps(current, body, paymentLists, "Send the existing payments back as the API returned them, and remove payments with "+removeTool)
+}
+
+// checkKeeps refuses an update body that leaves out entries of the given lists of
+// current; advice ends the error.
+func checkKeeps(current, body Obj, lists []string, advice string) error {
 	for k := range body {
-		for _, name := range keptLists {
+		for _, name := range lists {
 			if k != name && strings.EqualFold(k, name) {
 				return fmt.Errorf("use Crunch's field name %q, not %q", name, k)
 			}
 		}
 	}
-	for _, name := range keptLists {
+	for _, name := range lists {
 		have := entryIDs(current[name])
 		if len(have) == 0 {
 			continue
@@ -130,7 +146,7 @@ func (c *Context) checkKeepsEntries(current, body Obj) error {
 		}
 		if len(missing) > 0 {
 			sort.Strings(missing)
-			return fmt.Errorf("this update leaves out existing %s (id %s), and Crunch deletes whatever an update leaves out. Delete access is disabled (CRUNCH_ALLOW_DELETES=false): send the existing entries back as the API returned them", name, strings.Join(missing, ", "))
+			return fmt.Errorf("this update leaves out existing %s (id %s), and Crunch deletes whatever an update leaves out. %s", name, strings.Join(missing, ", "), advice)
 		}
 	}
 	return nil

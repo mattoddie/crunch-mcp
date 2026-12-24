@@ -487,6 +487,9 @@ func registerExpenses(c *Context) {
 		if err := c.checkKeepsEntries(current, body); err != nil {
 			return nil, err
 		}
+		if err := checkKeepsPayments(current, body, "crunch_remove_expense_payment"); err != nil {
+			return nil, err
+		}
 		updated, err := putExpense(ctx, a.ExpenseID, body)
 		if err != nil {
 			return nil, err

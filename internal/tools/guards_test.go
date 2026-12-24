@@ -122,11 +122,40 @@ func TestUpdatesKeepPaymentsAndAttachmentsWithoutDeletes(t *testing.T) {
 	// Adding a payment keeps the old ones too.
 	env.call("crunch_update_invoice", map[string]any{"invoice_id": 500, "changes": map[string]any{"payments": []any{Obj{"id": 600}, Obj{"amount": 5}}}})
 
-	// With deletes allowed, dropping entries is the caller's choice.
+	// With deletes allowed, dropping attachments (or using the raw API tool) is the caller's choice.
 	env = newEnv(t)
 	env.mock.On("GET", "/invoices/500", func(crunchtest.Request, []string) (int, any) { return 200, jsonObj(t, invoiceFixture) })
-	env.call("crunch_update_invoice", map[string]any{"invoice_id": 500, "changes": map[string]any{"payments": []any{}}})
+	env.call("crunch_update_invoice", map[string]any{"invoice_id": 500, "changes": map[string]any{"attachments": []any{}}})
 	env.call("crunch_api_request", map[string]any{"method": "PUT", "path": "/invoices/500", "body": map[string]any{"reference": "x"}})
+}
+
+// Removing a payment asks the user, so an update must not be a way round it, even with
+// deletes allowed.
+func TestUpdatesNeverDropPayments(t *testing.T) {
+	env := newEnv(t)
+	env.mock.On("GET", "/invoices/500", func(crunchtest.Request, []string) (int, any) { return 200, jsonObj(t, invoiceFixture) })
+	env.mock.On("GET", "/expenses/77", func(crunchtest.Request, []string) (int, any) { return 200, jsonObj(t, expenseFixture) })
+	for _, c := range []struct {
+		tool, id string
+		record   int
+		changes  map[string]any
+		want     string
+	}{
+		{"crunch_update_invoice", "invoice_id", 500, map[string]any{"payments": []any{}}, "crunch_remove_invoice_payment"},
+		{"crunch_update_invoice", "invoice_id", 500, map[string]any{"payments": nil}, "payments (id 600)"},
+		{"crunch_update_invoice", "invoice_id", 500, map[string]any{"payments": []any{Obj{"amount": 20}}}, "payments (id 600)"},
+		{"crunch_update_invoice", "invoice_id", 500, map[string]any{"Payments": []any{}}, `field name "payments"`},
+		{"crunch_update_expense", "expense_id", 77, map[string]any{"supplierPayments": []any{}}, "crunch_remove_expense_payment"},
+	} {
+		if msg := env.callErr(c.tool, map[string]any{c.id: c.record, "changes": c.changes}); !strings.Contains(msg, c.want) {
+			t.Errorf("%s %v: %s", c.tool, c.changes, msg)
+		}
+	}
+	if env.mock.Last("PUT") != nil {
+		t.Fatal("a refused update reached Crunch")
+	}
+	// Adding a payment keeps the existing ones, so it passes.
+	env.call("crunch_update_invoice", map[string]any{"invoice_id": 500, "changes": map[string]any{"payments": []any{Obj{"id": 600}, Obj{"amount": 5}}}})
 }
 
 func TestRawPathsMustBeCanonical(t *testing.T) {

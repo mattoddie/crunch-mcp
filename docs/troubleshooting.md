@@ -185,7 +185,7 @@ Crunch's rate limit is about 100 requests per second, and crunch-mcp retries a f
 | `… already exists; choose another save_to` | `save_to` never overwrites. Choose another name or folder. |
 | `save_to` fails with `read-only file system` or `permission denied` | Mount a writable folder in the container as `CRUNCH_FILES_DIR` and save there. |
 | `payment reminders are emails Crunch sends to the customer, so turning on sendReminders needs CRUNCH_ALLOW_EMAIL=true` | Payment reminders email your customer, so they follow the email switch. Turn them on in Crunch yourself, or set `CRUNCH_ALLOW_EMAIL=true`. |
-| `this update leaves out existing payments (id …)` (or `supplierPayments`, `attachments`) | Crunch deletes the payments and attachments an update doesn't send back, so without `CRUNCH_ALLOW_DELETES` they must be kept. Leave them out of `changes`, or send them back exactly as `crunch_get_*` with `raw=true` returns them. |
+| `this update leaves out existing payments (id …)` (or `supplierPayments`, `attachments`) | Crunch deletes the payments and attachments an update doesn't send back, so without `CRUNCH_ALLOW_DELETES` they must be kept. The payments of an invoice or expense must be kept even with it: remove them with `crunch_remove_invoice_payment` or `crunch_remove_expense_payment`. Leave them out of `changes`, or send them back exactly as `crunch_get_*` with `raw=true` returns them. |
 | `Too large to return inline (over 8 MB)` | Use `save_to` to save the file instead. |
 | A downloaded attachment is empty (0 bytes) | It was uploaded to Crunch without a `data:` URI by another tool, and Crunch stored an empty file. Upload it again. |
 | `an invoice can have at most 5 attachments` | Remove one in Crunch first, or combine files. |
