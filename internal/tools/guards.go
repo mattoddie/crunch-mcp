@@ -8,10 +8,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/mattoddie/crunch-mcp/internal/config"
+	"github.com/mattoddie/crunch-mcp/internal/crunch"
 )
 
 // The access switches are enforced in the request bodies too, because Crunch has
@@ -109,27 +112,10 @@ func (c *Context) checkKeepsEntries(current, body Obj) error {
 	if c.AllowDeletes {
 		return nil
 	}
-	return checkKeeps(current, body, keptLists, "Delete access is disabled (CRUNCH_ALLOW_DELETES=false): send the existing entries back as the API returned them")
-}
-
-// checkKeepsPayments refuses an update body that would drop existing payments of current,
-// even with deletes allowed: removing a payment asks the user first, which removeTool does.
-// It comes after checkKeepsEntries, whose message fits when deletes are off.
-func checkKeepsPayments(current, body Obj, removeTool string) error {
-	return checkKeeps(current, body, paymentLists, "Send the existing payments back as the API returned them, and remove payments with "+removeTool)
-}
-
-// checkKeeps refuses an update body that leaves out entries of the given lists of
-// current; advice ends the error.
-func checkKeeps(current, body Obj, lists []string, advice string) error {
-	for k := range body {
-		for _, name := range lists {
-			if k != name && strings.EqualFold(k, name) {
-				return fmt.Errorf("use Crunch's field name %q, not %q", name, k)
-			}
-		}
+	if err := checkListNames(body, keptLists); err != nil {
+		return err
 	}
-	for _, name := range lists {
+	for _, name := range keptLists {
 		have := entryIDs(current[name])
 		if len(have) == 0 {
 			continue
@@ -146,7 +132,77 @@ func checkKeeps(current, body Obj, lists []string, advice string) error {
 		}
 		if len(missing) > 0 {
 			sort.Strings(missing)
-			return fmt.Errorf("this update leaves out existing %s (id %s), and Crunch deletes whatever an update leaves out. %s", name, strings.Join(missing, ", "), advice)
+			return fmt.Errorf("this update leaves out existing %s (id %s), and Crunch deletes whatever an update leaves out. Delete access is disabled (CRUNCH_ALLOW_DELETES=false): send the existing entries back as the API returned them", name, strings.Join(missing, ", "))
+		}
+	}
+	return nil
+}
+
+// checkListNames refuses a list named in another letter case, which the checks would miss.
+func checkListNames(body Obj, lists []string) error {
+	for k := range body {
+		for _, name := range lists {
+			if k != name && strings.EqualFold(k, name) {
+				return fmt.Errorf("use Crunch's field name %q, not %q", name, k)
+			}
+		}
+	}
+	return nil
+}
+
+// checkKeepsPayments refuses an update body that drops or changes existing payments of
+// current, even with deletes allowed: removing a payment asks the user first, which
+// removeTool does, and a payment set to zero is as good as removed. New payments may be
+// added, without an id. It comes after checkKeepsEntries, whose message fits when deletes
+// are off.
+func checkKeepsPayments(current, body Obj, removeTool string) error {
+	if err := checkListNames(body, paymentLists); err != nil {
+		return err
+	}
+	for _, name := range paymentLists {
+		have := jsonList(current[name])
+		if len(have) == 0 {
+			continue
+		}
+		rest := jsonList(body[name])
+		for _, p := range have {
+			i := slices.IndexFunc(rest, func(q any) bool { return reflect.DeepEqual(p, q) })
+			if i < 0 {
+				return fmt.Errorf("this update drops or changes existing %s (id %v). Send existing payments back exactly as the API returned them, and remove payments with %s, which asks the user", name, crunch.Get(p, "id"), removeTool)
+			}
+			rest = slices.Delete(rest, i, i+1)
+		}
+		for _, p := range rest {
+			if checkNoID(p, name) != nil {
+				return fmt.Errorf("a new entry in %s must not have an id", name)
+			}
+		}
+	}
+	return nil
+}
+
+// jsonList returns a JSON list (from the API or built here) as plain JSON values, so
+// lists from different sources compare equal, or nil when v isn't a list.
+func jsonList(v any) []any {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	var items []any
+	if json.Unmarshal(b, &items) != nil {
+		return nil
+	}
+	return items
+}
+
+// ---------------------------------------------------------------- issuing
+
+// checkNotIssuing refuses raw invoice fields that could issue the invoice: issuing is
+// final and asks the user first, which crunch_issue_invoice does.
+func checkNotIssuing(raw map[string]any) error {
+	for k := range raw {
+		if n := normKey(k); n == "status" || n == "issued" {
+			return fmt.Errorf("raw fields (extra or changes) can't set %q: issue an invoice with crunch_issue_invoice, which asks the user", k)
 		}
 	}
 	return nil

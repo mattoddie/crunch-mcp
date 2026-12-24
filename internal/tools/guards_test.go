@@ -88,6 +88,9 @@ func TestPaymentRemindersNeedEmail(t *testing.T) {
 	}
 }
 
+// unchangedPayment is invoiceFixture's payment, as a client sends it back.
+var unchangedPayment = Obj{"id": 600, "amount": 20, "date": "2026-09-10", "reconciled": true, "paymentTarget": Obj{"paymentMethod": Obj{"paymentMethodName": "EFT"}}}
+
 func TestUpdatesKeepPaymentsAndAttachmentsWithoutDeletes(t *testing.T) {
 	env := newEnv(t, writesOnly())
 	env.mock.On("GET", "/invoices/500", func(crunchtest.Request, []string) (int, any) { return 200, jsonObj(t, invoiceFixture) })
@@ -120,7 +123,7 @@ func TestUpdatesKeepPaymentsAndAttachmentsWithoutDeletes(t *testing.T) {
 	env.call("crunch_update_expense", map[string]any{"expense_id": 77, "note": "ok"})
 	env.call("crunch_api_request", map[string]any{"method": "PUT", "path": "/invoices/500", "body": jsonObj(t, invoiceFixture)})
 	// Adding a payment keeps the old ones too.
-	env.call("crunch_update_invoice", map[string]any{"invoice_id": 500, "changes": map[string]any{"payments": []any{Obj{"id": 600}, Obj{"amount": 5}}}})
+	env.call("crunch_update_invoice", map[string]any{"invoice_id": 500, "changes": map[string]any{"payments": []any{unchangedPayment, Obj{"amount": 5}}}})
 
 	// With deletes allowed, dropping attachments (or using the raw API tool) is the caller's choice.
 	env = newEnv(t)
@@ -146,6 +149,13 @@ func TestUpdatesNeverDropPayments(t *testing.T) {
 		{"crunch_update_invoice", "invoice_id", 500, map[string]any{"payments": []any{Obj{"amount": 20}}}, "payments (id 600)"},
 		{"crunch_update_invoice", "invoice_id", 500, map[string]any{"Payments": []any{}}, `field name "payments"`},
 		{"crunch_update_expense", "expense_id", 77, map[string]any{"supplierPayments": []any{}}, "crunch_remove_expense_payment"},
+		// Keeping the id isn't enough: the rest of the payment must come back unchanged too.
+		{"crunch_update_invoice", "invoice_id", 500, map[string]any{"payments": []any{Obj{"id": 600}}}, "payments (id 600)"},
+		{"crunch_update_invoice", "invoice_id", 500, map[string]any{"payments": []any{Obj{"id": 600, "amount": 0}}}, "crunch_remove_invoice_payment"},
+		{"crunch_update_invoice", "invoice_id", 500, map[string]any{"payments": []any{unchangedPayment, Obj{"id": 600, "amount": 0}}}, "must not have an id"},
+		{"crunch_update_invoice", "invoice_id", 500, map[string]any{"payments": []any{unchangedPayment, Obj{"ID": 600, "amount": 0}}}, "must not have an id"},
+		{"crunch_update_invoice", "invoice_id", 500, map[string]any{"payments": Obj{"id": 600}}, "payments (id 600)"},
+		{"crunch_update_expense", "expense_id", 77, map[string]any{"supplierPayments": []any{Obj{"id": 300, "amount": 0}}}, "supplierPayments (id 300)"},
 	} {
 		if msg := env.callErr(c.tool, map[string]any{c.id: c.record, "changes": c.changes}); !strings.Contains(msg, c.want) {
 			t.Errorf("%s %v: %s", c.tool, c.changes, msg)
@@ -155,7 +165,27 @@ func TestUpdatesNeverDropPayments(t *testing.T) {
 		t.Fatal("a refused update reached Crunch")
 	}
 	// Adding a payment keeps the existing ones, so it passes.
-	env.call("crunch_update_invoice", map[string]any{"invoice_id": 500, "changes": map[string]any{"payments": []any{Obj{"id": 600}, Obj{"amount": 5}}}})
+	env.call("crunch_update_invoice", map[string]any{"invoice_id": 500, "changes": map[string]any{"payments": []any{unchangedPayment, Obj{"amount": 5}}}})
+}
+
+// Issuing an invoice asks the user, so raw fields must not be a way round it.
+func TestInvoiceRawFieldsCannotIssue(t *testing.T) {
+	env := newEnv(t)
+	env.mock.On("GET", "/invoices/500", crunchtest.JSON(draftInvoice))
+	for _, raw := range []map[string]any{{"status": "ISSUED"}, {"Status": "ISSUED"}, {"issued": true}} {
+		for tool, args := range map[string]map[string]any{
+			"crunch_update_invoice": {"invoice_id": 500, "changes": raw},
+			"crunch_create_invoice": {"client_id": 42, "issued_date": "2026-09-05", "extra": raw,
+				"items": []any{map[string]any{"description": "Consulting", "price_excl_vat": "100.00", "vat_rate": "Standard"}}},
+		} {
+			if msg := env.callErr(tool, args); !strings.Contains(msg, "crunch_issue_invoice") {
+				t.Errorf("%s %v: %s", tool, raw, msg)
+			}
+		}
+	}
+	if env.mock.Last("PUT") != nil || env.mock.Last("POST") != nil {
+		t.Fatal("a refused change reached Crunch")
+	}
 }
 
 func TestRawPathsMustBeCanonical(t *testing.T) {

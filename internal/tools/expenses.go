@@ -536,7 +536,7 @@ func registerExpenses(c *Context) {
 		if err != nil {
 			return question{}, err
 		}
-		what := fmt.Sprintf("expense %d%s%s", a.ExpenseID, prefixed(" from ", crunch.Str(e, "supplier", "companyName")), prefixed(" dated ", crunch.Str(e, "postingDate")))
+		what := fmt.Sprintf("expense %d%s%s", a.ExpenseID, prefixed(" from", named(crunch.Str(e, "supplier", "companyName"))), prefixed(" dated ", crunch.Str(e, "postingDate")))
 		if a.All {
 			return question{fmt.Sprintf("Remove all payments (%d%s) from %s? It will show as unpaid.", len(removed), prefixed(", ", paymentsTotal(removed, e)), what), e}, nil
 		}

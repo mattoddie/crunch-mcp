@@ -290,10 +290,18 @@ func lowerFirst(s string) string {
 	return string(unicode.ToLower(r)) + s[n:]
 }
 
-// named returns ` "name"` for a question, or "" when the record has no name.
+// maxNameLen is how many characters of a name a question shows.
+const maxNameLen = 100
+
+// named returns ` "name"` for a question, or "" when the record has no name. The model can
+// set names, so they're quoted, with line breaks escaped, and cut short: a name can't pass
+// for the question's own words or push the amount out of sight.
 func named(name string) string {
 	if name == "" {
 		return ""
+	}
+	if r := []rune(name); len(r) > maxNameLen {
+		name = string(r[:maxNameLen]) + "…"
 	}
 	return fmt.Sprintf(" %q", name)
 }

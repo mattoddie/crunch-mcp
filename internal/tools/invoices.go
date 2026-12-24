@@ -323,6 +323,9 @@ func registerInvoices(c *Context) {
 		if err := c.checkFields(a.Extra, true); err != nil {
 			return nil, err
 		}
+		if err := checkNotIssuing(a.Extra); err != nil {
+			return nil, err
+		}
 		lineType := a.LineItemType
 		if lineType == "" {
 			lineType = "SIMPLE"
@@ -371,6 +374,9 @@ func registerInvoices(c *Context) {
 			return nil, errors.New(remindersDisabled)
 		}
 		if err := c.checkFields(a.Changes, false); err != nil {
+			return nil, err
+		}
+		if err := checkNotIssuing(a.Changes); err != nil {
 			return nil, err
 		}
 		current, err := getInvoice(ctx, a.InvoiceID)
@@ -426,8 +432,8 @@ func registerInvoices(c *Context) {
 		if err != nil {
 			return question{}, err
 		}
-		return question{fmt.Sprintf("Issue invoice %s%s%s%s? Issuing is final: mistakes need a credit note.",
-			firstNonEmpty(crunch.Str(i, "invoiceNumber"), fmt.Sprintf("draft %d", a.InvoiceID)), prefixed(" to ", crunch.Str(i, "customer", "name")),
+		return question{fmt.Sprintf("Issue invoice%s%s%s%s? Issuing is final: mistakes need a credit note.",
+			firstNonEmpty(named(crunch.Str(i, "invoiceNumber")), fmt.Sprintf(" draft %d", a.InvoiceID)), prefixed(" to", named(crunch.Str(i, "customer", "name"))),
 			prefixed(" for ", money(i, i, "grossAmount")), prefixed(", due ", crunch.Str(i, "dueDate"))), i}, nil
 	}, func(ctx context.Context, a invoiceIDArgs) (any, error) {
 		var issued Obj
@@ -504,8 +510,8 @@ func registerInvoices(c *Context) {
 		if err != nil {
 			return question{}, err
 		}
-		return question{fmt.Sprintf("Remove the %s payment%s from invoice %s%s? The invoice will show that amount as owed again.",
-			money(p, i, "amount"), prefixed(" dated ", crunch.Str(p, "date")), firstNonEmpty(crunch.Str(i, "invoiceNumber"), fmt.Sprint(a.InvoiceID)), prefixed(" to ", crunch.Str(i, "customer", "name"))), i}, nil
+		return question{fmt.Sprintf("Remove the %s payment%s from invoice%s%s? The invoice will show that amount as owed again.",
+			money(p, i, "amount"), prefixed(" dated ", crunch.Str(p, "date")), firstNonEmpty(named(crunch.Str(i, "invoiceNumber")), fmt.Sprintf(" %d", a.InvoiceID)), prefixed(" to", named(crunch.Str(i, "customer", "name")))), i}, nil
 	}, func(ctx context.Context, a removeInvoicePaymentArgs) (any, error) {
 		current, err := getInvoice(ctx, a.InvoiceID)
 		if err != nil {
@@ -577,7 +583,7 @@ func registerInvoices(c *Context) {
 			kind = "draft invoice"
 		}
 		return question{deleteQuestion(kind, number, a.InvoiceID,
-			prefixed(" to ", crunch.Str(i, "customer", "name"))+prefixed(" for ", money(i, i, "grossAmount"))), i}, nil
+			prefixed(" to", named(crunch.Str(i, "customer", "name")))+prefixed(" for ", money(i, i, "grossAmount"))), i}, nil
 	}, func(ctx context.Context, a invoiceIDArgs) (any, error) {
 		if err := cl.Delete(ctx, path("/invoices/%d", a.InvoiceID), nil, nil); err != nil {
 			return nil, err

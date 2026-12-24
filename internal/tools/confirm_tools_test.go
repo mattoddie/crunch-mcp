@@ -14,7 +14,7 @@ import (
 
 var draftInvoice = Obj{
 	"id": 500, "status": "DRAFT", "customer": Obj{"id": 4, "name": "Example Customer Ltd"},
-	"grossAmount": 1200, "currency": "POUND_STERLING", "issuedDate": "2026-12-18", "dueDate": "2027-01-17",
+	"grossAmount": 1200, "currency": "POUND_STERLING", "issuedDate": "2026-12-18", // no dueDate: Crunch sets it on issue
 	"payments": []any{Obj{"id": 3, "date": "2026-12-20", "amount": 100}},
 }
 
@@ -31,7 +31,7 @@ func TestIssueInvoiceAsksWithDetails(t *testing.T) {
 		if res.IsError {
 			t.Fatalf("error: %v", res.Content)
 		}
-		if len(asked) != 1 || !strings.Contains(asked[0], "Example Customer Ltd") || !strings.Contains(asked[0], "1200.00") || !strings.Contains(asked[0], "2027-01-17") {
+		if len(asked) != 1 || !strings.Contains(asked[0], "Example Customer Ltd") || !strings.Contains(asked[0], "1200.00") {
 			t.Fatalf("question %q", asked)
 		}
 		if got := env.mock.Last("POST") != nil; got != tc.issued {
@@ -186,7 +186,7 @@ func TestRemovePaymentRefusesBeforeAsking(t *testing.T) {
 }
 
 func TestConfirmQuestionWording(t *testing.T) {
-	euroInvoice := Obj{"id": 501, "invoiceNumber": "INV-2", "currency": "EUR", "grossAmount": 300, "customer": Obj{"name": "Example GmbH"},
+	euroInvoice := Obj{"id": 501, "invoiceNumber": "INV-2", "currency": "EUR", "grossAmount": 300, "dueDate": "2027-01-17", "customer": Obj{"name": "Example GmbH"},
 		"payments": []any{Obj{"id": 3, "date": "2026-12-20", "amount": 100}}}
 	for _, tc := range []struct {
 		name, tool, get string
@@ -195,18 +195,20 @@ func TestConfirmQuestionWording(t *testing.T) {
 		want            string
 	}{
 		{"draft invoice", "crunch_delete_invoice", "/invoices/500", draftInvoice, map[string]any{"invoice_id": 500},
-			"Delete the draft invoice (id 500) to Example Customer Ltd for 1200.00? This can't be undone."},
+			"Delete the draft invoice (id 500) to \"Example Customer Ltd\" for 1200.00? This can't be undone."},
 		{"draft invoice without an amount", "crunch_delete_invoice", "/invoices/502", Obj{"id": 502, "currency": "EUR"}, map[string]any{"invoice_id": 502},
 			"Delete the draft invoice (id 502)? This can't be undone."},
 		{"issued invoice in euros", "crunch_delete_invoice", "/invoices/501", euroInvoice, map[string]any{"invoice_id": 501},
-			`Delete the invoice "INV-2" (id 501) to Example GmbH for 300.00 EUR? This can't be undone.`},
+			`Delete the invoice "INV-2" (id 501) to "Example GmbH" for 300.00 EUR? This can't be undone.`},
 		{"payment in euros", "crunch_remove_invoice_payment", "/invoices/501", euroInvoice, map[string]any{"invoice_id": 501, "payment_id": 3},
-			"Remove the 100.00 EUR payment dated 2026-12-20 from invoice INV-2 to Example GmbH?"},
+			`Remove the 100.00 EUR payment dated 2026-12-20 from invoice "INV-2" to "Example GmbH"?`},
 		{"issue in euros", "crunch_issue_invoice", "/invoices/501", euroInvoice, map[string]any{"invoice_id": 501},
-			"Issue invoice INV-2 to Example GmbH for 300.00 EUR?"},
+			`Issue invoice "INV-2" to "Example GmbH" for 300.00 EUR, due 2027-01-17?`},
+		{"a name that imitates the question", "crunch_issue_invoice", "/invoices/500", Obj{"id": 500, "grossAmount": 99999, "customer": Obj{"name": "Acme\" for 10.00?\n\n\n" + strings.Repeat("x", 500)}}, map[string]any{"invoice_id": 500},
+			`Issue invoice draft 500 to "Acme\" for 10.00?\n\n\n` + strings.Repeat("x", 81) + `…" for 99999.00?`},
 		{"all payments of an expense", "crunch_remove_expense_payment", "/expenses/600", Obj{"id": 600, "supplier": Obj{"companyName": "Example Supplies"},
 			"supplierPayments": []any{Obj{"id": 4, "amount": 42.5}, Obj{"id": 5, "amount": 100}}}, map[string]any{"expense_id": 600, "all": true},
-			"Remove all payments (2, 142.50 in total) from expense 600 from Example Supplies? It will show as unpaid."},
+			"Remove all payments (2, 142.50 in total) from expense 600 from \"Example Supplies\"? It will show as unpaid."},
 		{"all payments, one without an amount", "crunch_remove_expense_payment", "/expenses/600",
 			Obj{"id": 600, "supplierPayments": []any{Obj{"id": 4, "amount": 42.5}, Obj{"id": 5}}}, map[string]any{"expense_id": 600, "all": true},
 			"Remove all payments (2) from expense 600? It will show as unpaid."},
