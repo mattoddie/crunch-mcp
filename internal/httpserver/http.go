@@ -88,7 +88,8 @@ func originAllowed(allowed []string, origin string) bool {
 	return false
 }
 
-// Handler serves /mcp (stateless Streamable HTTP, so the container can be restarted or scaled freely) and /health.
+// Handler serves /mcp (stateless Streamable HTTP, so the container can be restarted freely; an
+// answer to a confirmation only counts in the process that asked) and /health.
 func Handler(cfg config.HTTP, server *mcp.Server) http.Handler {
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{
 		Stateless:                  true,
