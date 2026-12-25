@@ -85,7 +85,7 @@ func TestAttachmentURL(t *testing.T) {
 		{"http://contoso.sharepoint.com/file", "must use https"},
 		{"https://contoso.sharepoint.com:8443/file", "default https port"},
 		{"https://user:pw@contoso.sharepoint.com/file", "user name or password"},
-		{"https://contoso.sharepoint.com/to-elsewhere", "refusing redirect to https://attacker.example.com/file"},
+		{"https://contoso.sharepoint.com/to-elsewhere", "refusing redirect to https://attacker.example.com: "},
 		{"https://contoso.sharepoint.com/to-http", "refusing redirect"},
 		{"https://contoso.sharepoint.com/big", "larger than 10 MB"},
 		{"https://contoso.sharepoint.com/page", "returned a web page"},

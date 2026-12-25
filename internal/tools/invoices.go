@@ -22,7 +22,7 @@ type InvoiceItem struct {
 
 type listInvoicesArgs struct {
 	ClientID *int64 `json:"client_id,omitempty" jsonschema:"Only this client's invoices (see crunch_list_clients)"`
-	Status   string `json:"status,omitempty" jsonschema:"Only invoices with this status, as shown in the status field (for example DRAFT); fetches all pages and filters them here"`
+	Status   string `json:"status,omitempty" jsonschema:"Only invoices with this status, as shown in the status field (for example DRAFT); fetches every page, whatever page says, and filters them here"`
 	PageArgs
 	ListArgs
 	Raw bool `json:"raw,omitempty" jsonschema:"Return the full objects from the API instead of compact summaries (larger)"`
@@ -101,6 +101,7 @@ type invoicePaymentArgs struct {
 	Amount        Money  `json:"amount" jsonschema:"Amount received, for example 120.00"`
 	PaymentMethod string `json:"payment_method,omitempty" jsonschema:"Payment method name (default EFT; see crunch_list_payment_methods for=invoices)"`
 	BankAccountID *int64 `json:"bank_account_id,omitempty" jsonschema:"Bank account the money went into (defaults to the invoice's bank account)"`
+	DuplicateArg
 }
 
 type removeInvoicePaymentArgs struct {
@@ -124,6 +125,7 @@ type emailInvoiceArgs struct {
 func summarizeInvoiceFull(i Obj) Obj {
 	out := crunch.Compact(Obj{
 		"id":                 crunch.ID(i, "id"),
+		"number":             crunch.Str(i, "invoiceNumber"),
 		"customer":           crunch.Str(i, "customer", "name"),
 		"customer_id":        crunch.ID(i, "customer", "id"),
 		"reference":          crunch.Str(i, "reference"),
@@ -135,8 +137,10 @@ func summarizeInvoiceFull(i Obj) Obj {
 		"vat":                crunch.Money(i, "vatAmount"),
 		"gross":              crunch.Money(i, "grossAmount"),
 		"outstanding":        crunch.Money(i, "outstandingBalance"),
+		"currency":           crunch.Currency(i),
 		"line_item_type":     crunch.Str(i, "lineItemType"),
 		"payment_terms_days": crunch.Get(i, "payment", "paymentTerms", "days"),
+		"send_reminders":     remindersOn(i),
 		"bank_account":       firstNonEmpty(crunch.Str(i, "bankAccount", "displayableName"), crunch.Str(i, "bankAccount", "id")),
 		"note":               crunch.Str(i, "note", "text"),
 		"recurring":          crunch.Bool(i, "recurring"),
@@ -163,6 +167,17 @@ func summarizeInvoiceFull(i Obj) Obj {
 	}
 	return out
 }
+
+// isDraft reports whether an invoice is a draft. Crunch's full invoice can lack the number
+// of an issued one, so a missing number only counts when there's no status.
+func isDraft(i Obj) bool {
+	if status := crunch.Str(i, "status"); status != "" {
+		return strings.EqualFold(status, "DRAFT")
+	}
+	return crunch.Str(i, "invoiceNumber") == ""
+}
+
+const remindersWarning = "Payment reminders are on, so Crunch may email the customer."
 
 func registerInvoices(c *Context) {
 	cl := c.Client
@@ -425,22 +440,45 @@ func registerInvoices(c *Context) {
 
 	addConfirmed(c, Def{
 		Toolset: "invoices", Name: "crunch_issue_invoice", Title: "Issue invoice",
-		Description: "Issue a draft sales invoice: it gets its invoice number and is posted to your accounts. This is final (correct mistakes afterwards with a credit note in Crunch). It does not email the customer" + c.ifTool("crunch_email_invoice", "; use crunch_email_invoice for that") + ".",
+		Description: "Issue a draft sales invoice: it gets its invoice number and is posted to your accounts. This is final (correct mistakes afterwards with a credit note in Crunch). Returns the number. Issuing does not email the customer" + c.ifTool("crunch_email_invoice", "; use crunch_email_invoice for that") + ", but payment reminders that are on (send_reminders in crunch_get_invoice) may.",
 		Gate:        Write, Destructive: boolPtr(true),
 	}, func(ctx context.Context, a invoiceIDArgs) (question, error) {
 		i, err := getInvoice(ctx, a.InvoiceID)
 		if err != nil {
 			return question{}, err
 		}
-		return question{fmt.Sprintf("Issue invoice%s%s%s%s? Issuing is final: mistakes need a credit note.",
-			firstNonEmpty(named(crunch.Str(i, "invoiceNumber")), fmt.Sprintf(" draft %d", a.InvoiceID)), prefixed(" to", named(crunch.Str(i, "customer", "name"))),
-			prefixed(" for ", money(i, i, "grossAmount")), prefixed(", due ", crunch.Str(i, "dueDate"))), i}, nil
+		which := named(crunch.Str(i, "invoiceNumber"))
+		switch {
+		case which != "":
+		case isDraft(i):
+			which = fmt.Sprintf(" draft %d", a.InvoiceID)
+		default:
+			which = fmt.Sprintf(" %d", a.InvoiceID) + inBrackets("status", crunch.Str(i, "status"))
+		}
+		reminders := ""
+		if remindersOn(i) {
+			reminders = " " + remindersWarning
+		}
+		return question{fmt.Sprintf("Issue invoice%s%s%s%s? Issuing is final: mistakes need a credit note.%s",
+			which, prefixed(" to", named(crunch.Str(i, "customer", "name"))),
+			prefixed(" for ", money(i, i, "grossAmount")), prefixed(", due ", crunch.Str(i, "dueDate")), reminders), i}, nil
 	}, func(ctx context.Context, a invoiceIDArgs) (any, error) {
 		var issued Obj
 		if err := cl.Post(ctx, path("/invoices/%d/issue", a.InvoiceID), nil, nil, &issued); err != nil {
 			return nil, err
 		}
-		return summarizeInvoiceFull(issued), nil
+		out := summarizeInvoiceFull(issued)
+		if out["number"] == nil {
+			// The invoice is issued whether or not its number can be looked up.
+			var state Obj
+			if err := cl.Get(ctx, path("/invoices/%d/state", a.InvoiceID), nil, &state); err == nil {
+				set(out, "number", crunch.Str(state, "invoiceNumber"))
+			}
+		}
+		if remindersOn(issued) {
+			out["warning"] = remindersWarning
+		}
+		return out, nil
 	})
 
 	add(c, Def{
@@ -469,11 +507,14 @@ func registerInvoices(c *Context) {
 
 	add(c, Def{
 		Toolset: "invoices", Name: "crunch_add_invoice_payment", Title: "Record invoice payment",
-		Description: "Record a payment received from a customer against an issued invoice (full or part payment). This records the payment but doesn't reconcile the matching bank statement entry. Existing payments are kept.",
+		Description: "Record a payment received from a customer against an issued invoice (full or part payment). This records the payment but doesn't reconcile the matching bank statement entry. Existing payments are kept. " + duplicatePaymentHelp,
 		Gate:        Write,
 	}, func(ctx context.Context, a invoicePaymentArgs) (any, error) {
 		current, err := getInvoice(ctx, a.InvoiceID)
 		if err != nil {
+			return nil, err
+		}
+		if err := a.checkPayment(crunch.List(current, "payments"), a.Date, a.Amount, a.PaymentMethod); err != nil {
 			return nil, err
 		}
 		bank := a.BankAccountID
@@ -578,11 +619,11 @@ func registerInvoices(c *Context) {
 		if err != nil {
 			return question{}, err
 		}
-		kind, number := "invoice", crunch.Str(i, "invoiceNumber")
-		if number == "" {
+		kind := "invoice"
+		if isDraft(i) {
 			kind = "draft invoice"
 		}
-		return question{deleteQuestion(kind, number, a.InvoiceID,
+		return question{deleteQuestion(kind, crunch.Str(i, "invoiceNumber"), a.InvoiceID,
 			prefixed(" to", named(crunch.Str(i, "customer", "name")))+prefixed(" for ", money(i, i, "grossAmount"))), i}, nil
 	}, func(ctx context.Context, a invoiceIDArgs) (any, error) {
 		if err := cl.Delete(ctx, path("/invoices/%d", a.InvoiceID), nil, nil); err != nil {

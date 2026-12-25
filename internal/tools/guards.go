@@ -105,9 +105,10 @@ var keptLists = []string{"payments", "supplierPayments", "customerPayments", "at
 // paymentLists are the keptLists that hold payments.
 var paymentLists = keptLists[:3]
 
-// checkKeepsEntries refuses an update body that would drop existing payments or
-// attachments of current, unless deletes are allowed. A list left out of the
-// body counts as dropping its entries.
+// checkKeepsEntries refuses an update body that would drop or change existing payments
+// or attachments of current, unless deletes are allowed: a payment set to zero, or an
+// attachment with other contents, is as good as deleted. A list left out of the body
+// counts as dropping its entries.
 func (c *Context) checkKeepsEntries(current, body Obj) error {
 	if c.AllowDeletes {
 		return nil
@@ -135,6 +136,44 @@ func (c *Context) checkKeepsEntries(current, body Obj) error {
 			return fmt.Errorf("this update leaves out existing %s (id %s), and Crunch deletes whatever an update leaves out. Delete access is disabled (CRUNCH_ALLOW_DELETES=false): send the existing entries back as the API returned them", name, strings.Join(missing, ", "))
 		}
 	}
+	for _, name := range keptLists {
+		changed, rest := changedEntry(current[name], body[name])
+		if changed == nil {
+			// Nor may a second entry take the id of one that's there: it could replace it.
+			changed = reusedID(rest, entryIDs(current[name]))
+		}
+		if changed != nil {
+			return fmt.Errorf("this update changes existing %s%s, which can lose what they hold. Delete access is disabled (CRUNCH_ALLOW_DELETES=false): send the existing entries back exactly as the API returned them", name, inBrackets("id", crunch.Str(changed, "id")))
+		}
+	}
+	return nil
+}
+
+// changedEntry returns the first entry of the list have that list doesn't hold unchanged,
+// or nil, and list's other entries, which are new.
+func changedEntry(have, list any) (changed any, rest []any) {
+	rest = jsonList(list)
+	for _, e := range jsonList(have) {
+		i := slices.IndexFunc(rest, func(q any) bool { return reflect.DeepEqual(e, q) })
+		if i < 0 {
+			return e, rest
+		}
+		rest = slices.Delete(rest, i, i+1)
+	}
+	return nil, rest
+}
+
+// reusedID returns the first of ids that one of entries has, as {id}, or nil. The name may
+// be in any letter case.
+func reusedID(entries []any, ids []string) any {
+	for _, e := range entries {
+		o, _ := e.(map[string]any)
+		for k := range o {
+			if strings.EqualFold(k, "id") && slices.Contains(ids, crunch.Str(o, k)) {
+				return Obj{"id": o[k]}
+			}
+		}
+	}
 	return nil
 }
 
@@ -160,17 +199,12 @@ func checkKeepsPayments(current, body Obj, removeTool string) error {
 		return err
 	}
 	for _, name := range paymentLists {
-		have := jsonList(current[name])
-		if len(have) == 0 {
+		if len(jsonList(current[name])) == 0 {
 			continue
 		}
-		rest := jsonList(body[name])
-		for _, p := range have {
-			i := slices.IndexFunc(rest, func(q any) bool { return reflect.DeepEqual(p, q) })
-			if i < 0 {
-				return fmt.Errorf("this update drops or changes existing %s (id %v). Send existing payments back exactly as the API returned them, and remove payments with %s, which asks the user", name, crunch.Get(p, "id"), removeTool)
-			}
-			rest = slices.Delete(rest, i, i+1)
+		changed, rest := changedEntry(current[name], body[name])
+		if changed != nil {
+			return fmt.Errorf("this update drops or changes existing %s (id %v). Send existing payments back exactly as the API returned them, and remove payments with %s, which asks the user", name, crunch.Get(changed, "id"), removeTool)
 		}
 		for _, p := range rest {
 			if checkNoID(p, name) != nil {

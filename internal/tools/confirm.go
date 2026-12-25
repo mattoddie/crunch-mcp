@@ -313,11 +313,15 @@ func deleteQuestion(kind, name string, id any, extra string) string {
 
 // currencySuffix is " EUR" (the record's currency) for anything but sterling.
 func currencySuffix(o Obj) string {
-	cur := crunch.Str(o, "currency")
-	if cur == "" || cur == "POUND_STERLING" {
+	return prefixed(" ", crunch.Currency(o))
+}
+
+// inBrackets returns ` (label value)`, or "" when value is empty.
+func inBrackets(label, value string) string {
+	if value == "" {
 		return ""
 	}
-	return " " + cur
+	return fmt.Sprintf(" (%s %s)", label, value)
 }
 
 // prefixed returns prefix+s, or "" when s is empty, so questions read well when a record

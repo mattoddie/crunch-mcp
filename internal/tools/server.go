@@ -16,7 +16,7 @@ var Version = "0.0.0-dev"
 func instructions(opts config.Tools) string {
 	s := "Tools for Crunch Accounting (UK online accounting for freelancers, contractors and small limited companies): expenses and receipts, suppliers, recurring expenses, sales invoices, clients (customers), bank accounts, credit cards and company details. " +
 		"Start with crunch_get_overview for a snapshot of the business. If a tool says the server isn't logged in, use crunch_start_auth and crunch_complete_auth. " +
-		"Amounts are in GBP. Look up valid values before creating records: crunch_list_expense_types, crunch_list_vat_types, crunch_list_payment_methods, crunch_list_bank_accounts, crunch_list_suppliers and crunch_list_clients. " +
+		"Amounts are in GBP unless a result shows another currency. Look up valid values before creating records: crunch_list_expense_types, crunch_list_vat_types, crunch_list_payment_methods, crunch_list_bank_accounts, crunch_list_suppliers and crunch_list_clients. " +
 		"List tools return compact summaries as {total, returned, items}; get tools return full records. " + listHelp
 	if opts.AllowWrites {
 		s += "Write tools are enabled: confirm amounts, dates and VAT treatment with the user before creating or changing records. " +

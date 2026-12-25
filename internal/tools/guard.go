@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -214,6 +215,10 @@ func redact(v any) any {
 				out[k] = "[redacted]"
 				continue
 			}
+			if link, ok := val.(string); ok && link != "" && strings.EqualFold(k, "url") {
+				out[k] = redactLink(link)
+				continue
+			}
 			out[k] = redact(val)
 		}
 		return out
@@ -233,6 +238,16 @@ func redact(v any) any {
 		return s
 	}
 	return v
+}
+
+// redactLink keeps only an attachment link's scheme and host: the rest can carry a token
+// that opens the file, in the path as well as the query.
+func redactLink(link string) string {
+	u, err := url.Parse(strings.TrimSpace(link))
+	if err != nil || u.Host == "" {
+		return "[redacted]"
+	}
+	return u.Scheme + "://" + u.Host + "/[redacted]"
 }
 
 // maxLoggedString is the longest argument value the audit log keeps whole.

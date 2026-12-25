@@ -411,3 +411,62 @@ func TestRawAllowAndReadOnly(t *testing.T) {
 		t.Errorf("description: %s", tool.Description)
 	}
 }
+
+// Keeping an entry's id isn't enough: without deletes, a payment set to zero or an
+// attachment sent with other contents is as good as deleted.
+func TestUpdatesKeepEntriesUnchangedWithoutDeletes(t *testing.T) {
+	template := Obj{"id": 1, "amount": 50, "paymentTarget": Obj{"paymentMethod": Obj{"paymentMethodName": "EFT"}}}
+	recurring := Obj{"id": 8, "supplierPayments": []any{template}}
+	attachment := Obj{"id": 0, "fileName": "timesheet.pdf"} // as in invoiceFixture
+	empty := Obj{"id": 0, "fileName": "timesheet.pdf", "fileContents": "data:application/pdf;base64,"}
+	mock := func(env *testEnv) {
+		env.mock.On("GET", "/invoices/500", crunchtest.JSON(jsonObj(t, invoiceFixture)))
+		env.mock.On("GET", "/expenses/77", crunchtest.JSON(jsonObj(t, expenseFixture)))
+		env.mock.On("GET", "/expenses/recurring-expenses/8", crunchtest.JSON(recurring))
+	}
+	env := newEnv(t, writesOnly())
+	mock(env)
+	invoice := func(changes map[string]any) map[string]any {
+		return map[string]any{"invoice_id": 500, "changes": changes}
+	}
+	rawPut := func(path string, record Obj, changes Obj) map[string]any {
+		return map[string]any{"method": "PUT", "path": path, "body": deepMerge(record, changes)}
+	}
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"crunch_update_invoice", invoice(Obj{"attachments": []any{empty}}), "attachments (id 0)"},
+		// The original is still there, but a second entry with its id would replace it.
+		{"crunch_update_invoice", invoice(Obj{"attachments": []any{attachment, empty}}), "attachments (id 0)"},
+		{"crunch_update_invoice", invoice(Obj{"attachments": []any{attachment, Obj{"ID": "0", "fileContents": "data:,"}}}), "attachments (id 0)"},
+		{"crunch_update_expense", map[string]any{"expense_id": 77, "changes": Obj{"attachments": []any{Obj{"id": 0, "fileName": "x", "fileContents": "data:,"}}}}, "attachments (id 0)"},
+		{"crunch_update_recurring_expense", map[string]any{"recurring_expense_id": 8, "changes": Obj{"supplierPayments": []any{Obj{"id": 1, "amount": 0}}}}, "supplierPayments (id 1)"},
+		{"crunch_api_request", rawPut("/invoices/500", jsonObj(t, invoiceFixture), Obj{"payments": []any{Obj{"id": 600, "amount": 0}}}), "payments (id 600)"},
+		{"crunch_api_request", rawPut("/invoices/500", jsonObj(t, invoiceFixture), Obj{"payments": []any{unchangedPayment, Obj{"id": 600, "amount": 0}}}), "payments (id 600)"},
+		{"crunch_api_request", rawPut("/expenses/77", jsonObj(t, expenseFixture), Obj{"attachments": []any{Obj{"id": 0, "fileContents": "data:,"}}}), "attachments (id 0)"},
+		{"crunch_api_request", rawPut("/expenses/recurring-expenses/8", recurring, Obj{"supplierPayments": []any{Obj{"id": 1}}}), "supplierPayments (id 1)"},
+	} {
+		if msg := env.callErr(c.tool, c.args); !strings.Contains(msg, c.want) || !strings.Contains(msg, "CRUNCH_ALLOW_DELETES") {
+			t.Errorf("%s %v: %s", c.tool, c.args, msg)
+		}
+	}
+	if put := env.mock.Last("PUT"); put != nil {
+		t.Fatalf("a refused update reached Crunch: %v", put.Body)
+	}
+
+	// Entries sent back as they were pass, in any order and number format, and so do new ones.
+	env.call("crunch_update_invoice", invoice(Obj{"attachments": []any{Obj{"id": 1, "fileName": "new.pdf", "fileContents": "data:application/pdf;base64,JVBERi0="}, attachment}}))
+	env.call("crunch_update_recurring_expense", map[string]any{"recurring_expense_id": 8, "note": "ok"})
+	for path, record := range map[string]Obj{"/invoices/500": jsonObj(t, invoiceFixture), "/expenses/77": jsonObj(t, expenseFixture), "/expenses/recurring-expenses/8": recurring} {
+		env.call("crunch_api_request", rawPut(path, record, nil))
+	}
+	env.call("crunch_add_invoice_attachment", map[string]any{"invoice_id": 500, "attachments": []any{map[string]any{"filename": "a.txt", "content_base64": "YQ=="}}})
+	env.call("crunch_add_expense_payment", map[string]any{"expense_id": 77, "date": "2026-09-20", "amount": 70})
+
+	// With deletes on, changing them is allowed, as dropping them is.
+	env = newEnv(t)
+	mock(env)
+	env.call("crunch_update_invoice", invoice(Obj{"attachments": []any{empty}}))
+}

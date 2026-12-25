@@ -172,6 +172,10 @@ Crunch's rate limit is about 100 requests per second, and crunch-mcp retries a f
 - A single slow request can be given longer with `CRUNCH_TIMEOUT_MS`, for example `60000`.
 - Check Crunch's own status if every request fails.
 
+**`… The change may have been made all the same: check the record in Crunch before trying again.`**
+
+The request was sent, but no answer came back in time. Crunch may have saved the change, so look at the record first: trying again could create a second invoice or expense.
+
 ## Attachments and downloads
 
 | Message or symptom | Fix |

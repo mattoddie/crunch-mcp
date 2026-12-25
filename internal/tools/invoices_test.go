@@ -201,3 +201,86 @@ func TestInvoiceAttachmentLimit(t *testing.T) {
 		t.Errorf("limit: %s", msg)
 	}
 }
+
+// Crunch has no idempotency key, so a repeated payment is refused unless allow_duplicate is set.
+func TestAddPaymentRefusesDuplicates(t *testing.T) {
+	env := newEnv(t)
+	env.mock.On("GET", "/invoices/500", crunchtest.JSON(jsonObj(t, invoiceFixture)))
+	env.mock.On("GET", "/expenses/77", crunchtest.JSON(jsonObj(t, expenseFixture)))
+	for _, c := range []struct {
+		tool, id string
+		record   int
+		date     string
+		amount   any
+		want     string
+	}{
+		{"crunch_add_invoice_payment", "invoice_id", 500, "2026-09-10", "20.00", "payment 600"},
+		{"crunch_add_expense_payment", "expense_id", 77, "2026-09-14", 50, "payment 300"},
+	} {
+		args := func(extra Obj) map[string]any {
+			return deepMerge(Obj{c.id: c.record, "date": c.date, "amount": c.amount}, extra)
+		}
+		sent := len(env.writesSent())
+		for _, same := range []Obj{nil, {"payment_method": "eft"}, {"dry_run": true}} {
+			if msg := env.callErr(c.tool, args(same)); !strings.Contains(msg, c.want) || !strings.Contains(msg, "allow_duplicate=true") {
+				t.Errorf("%s %v: %s", c.tool, same, msg)
+			}
+		}
+		if n := len(env.writesSent()); n != sent {
+			t.Fatalf("%s: a duplicate was sent", c.tool)
+		}
+		// Another date, amount or method, or allow_duplicate, goes through.
+		for _, other := range []Obj{{"date": "2026-09-11"}, {"amount": "20.01"}, {"payment_method": "CASH"}, {"allow_duplicate": true}} {
+			env.call(c.tool, args(other))
+		}
+		if n := len(env.writesSent()); n != sent+4 {
+			t.Errorf("%s: sent %d payments, want 4", c.tool, n-sent)
+		}
+	}
+}
+
+func TestListInvoicesByStatusIgnoresPage(t *testing.T) {
+	env := newEnv(t)
+	env.mock.On("GET", "/invoices", func(r crunchtest.Request, _ []string) (int, any) {
+		if r.Query.Get("page") == "0" {
+			return 200, Obj{"content": []any{Obj{"id": 1, "status": "ISSUED"}, Obj{"id": 2, "status": "ISSUED"}}, "totalElements": 3, "last": false}
+		}
+		return 200, Obj{"content": []any{Obj{"id": 3, "status": "ISSUED"}}, "totalElements": 3, "last": true}
+	})
+	for _, args := range []map[string]any{{"status": "ISSUED", "page": 1}, {"all": true, "page": 1}} {
+		if res := env.obj("crunch_list_invoices", args); num(res["total"]) != 3 || num(res["returned"]) != 3 {
+			t.Errorf("%v: %v", args, res)
+		}
+	}
+}
+
+func TestInvoiceSummaryShowsCurrencyNumberAndReminders(t *testing.T) {
+	env := newEnv(t)
+	env.mock.On("GET", "/invoices/501", crunchtest.JSON(Obj{"id": 501, "invoiceNumber": "INV-2", "status": "ISSUED", "currency": "EUR", "grossAmount": 300,
+		"payment": Obj{"paymentTerms": Obj{"sendReminders": true}}}))
+	if res := env.obj("crunch_get_invoice", map[string]any{"invoice_id": 501}); res["currency"] != "EUR" || res["number"] != "INV-2" || res["send_reminders"] != true {
+		t.Errorf("summary: %v", res)
+	}
+	env.mock.On("GET", "/invoices/500", crunchtest.JSON(jsonObj(t, invoiceFixture)))
+	if res := env.obj("crunch_get_invoice", map[string]any{"invoice_id": 500}); res["currency"] != nil || res["send_reminders"] != nil {
+		t.Errorf("sterling, no reminders: %v", res)
+	}
+}
+
+func TestIssueInvoiceReturnsItsNumber(t *testing.T) {
+	env := newEnv(t)
+	issue := func() Obj { return env.obj("crunch_issue_invoice", map[string]any{"invoice_id": 500, "confirm": true}) }
+	issued := Obj{"id": 500, "status": "ISSUED"}
+	env.mock.On("POST", "/invoices/500/issue", crunchtest.JSON(issued))
+	if res := issue(); res["status"] != "ISSUED" || res["number"] != nil { // no number anywhere: still a success
+		t.Errorf("without a number: %v", res)
+	}
+	env.mock.On("GET", "/invoices/500/state", crunchtest.JSON(Obj{"id": 500, "invoiceNumber": "INV-0045"}))
+	if res := issue(); res["number"] != "INV-0045" || res["warning"] != nil {
+		t.Errorf("number from the state: %v", res)
+	}
+	env.mock.On("POST", "/invoices/500/issue", crunchtest.JSON(Obj{"id": 500, "status": "ISSUED", "invoiceNumber": "INV-0046", "payment": Obj{"paymentTerms": Obj{"sendReminders": true}}}))
+	if res := issue(); res["number"] != "INV-0046" || !strings.Contains(asJSON(t, res["warning"]), "reminders are on") {
+		t.Errorf("number and reminders: %v", res)
+	}
+}

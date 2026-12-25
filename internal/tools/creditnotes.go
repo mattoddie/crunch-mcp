@@ -77,7 +77,7 @@ func registerCreditNotes(c *Context) {
 					}
 					notes = append(notes, crunch.Compact(Obj{
 						"type": "sales", "id": crunch.ID(cn, "id"), "date": crunch.Str(cn, "date"), "state": crunch.Str(cn, "state"),
-						"amount":     crunch.Money(cn, "amount"),
+						"amount": crunch.Money(cn, "amount"), "currency": crunch.Currency(inv),
 						"invoice_id": crunch.ID(inv, "id"), "customer": crunch.Str(inv, "customer", "name"), "customer_id": crunch.ID(inv, "customer", "id"),
 						"lines": nonEmpty(mapItems(crunch.List(cn, "lineItems"), func(l Obj) Obj {
 							return crunch.Compact(Obj{"description": crunch.Str(l, "description"), "amount": crunch.Money(l, "amount")})
@@ -101,7 +101,7 @@ func registerCreditNotes(c *Context) {
 					}
 					notes = append(notes, crunch.Compact(Obj{
 						"type": "purchase", "id": crunch.ID(cn, "id"), "date": crunch.Str(cn, "date"),
-						"gross": crunch.Money(cn, "amount", "grossAmount"), "net": crunch.Money(cn, "amount", "netAmount"), "vat": crunch.Money(cn, "amount", "vatAmount"),
+						"gross": crunch.Money(cn, "amount", "grossAmount"), "net": crunch.Money(cn, "amount", "netAmount"), "vat": crunch.Money(cn, "amount", "vatAmount"), "currency": crunch.Currency(e),
 						"expense_id": crunch.ID(e, "id"), "supplier": crunch.Str(e, "supplier", "companyName"), "supplier_id": crunch.ID(e, "supplier", "id"),
 						"lines": nonEmpty(mapItems(crunch.List(cn, "lineItems"), func(l Obj) Obj {
 							return crunch.Compact(Obj{"description": crunch.Str(l, "description"), "gross": crunch.Money(l, "amount", "grossAmount")})

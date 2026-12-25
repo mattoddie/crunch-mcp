@@ -337,7 +337,7 @@ List payments recorded in Crunch against a bank account (supplier payments, cust
 | `all` | boolean |  | Fetch every page (up to limit results, default 1000) instead of a single page |
 | `fields` | string[] |  | Keep only these fields (dot paths, such as supplier.companyName) |
 | `limit` | integer |  | Maximum number of items to return. On paged lists with all=true, paging also stops after this many results (default 1000, at most 10000) |
-| `page` | integer |  | Page to fetch, starting at 0 (default 0) |
+| `page` | integer |  | Page to fetch, starting at 0 (default 0). Ignored when every page is fetched |
 | `page_size` | integer |  | Results per page, up to 200 (default 50) |
 | `raw` | boolean |  | Return the full objects from the API instead of compact summaries (larger) |
 | `search` | string |  | Case-insensitive substring match on any value |
@@ -653,13 +653,14 @@ Attach one or more files (receipts, invoices) to an existing expense. Existing a
 
 🟠 write
 
-Record that an expense was paid (fully or partly): date, amount, payment method and the bank account, credit card or director it was paid from. Existing payments are kept.
+Record that an expense was paid (fully or partly): date, amount, payment method and the bank account, credit card or director it was paid from. Existing payments are kept. Refuses a payment that matches an existing one (same date, amount and payment method) unless allow_duplicate=true.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `amount` | number \| string | yes | Amount paid, for example 120.00 |
 | `date` | string | yes | Payment date (YYYY-MM-DD) |
 | `expense_id` | integer | yes | Expense ID (see crunch_list_expenses) |
+| `allow_duplicate` | boolean |  | Record the payment even if one with the same date, amount and payment method is already there (default false: refuse, and name the existing payment) |
 | `bank_account_id` | integer |  | Bank account the payment went through (see crunch_list_bank_accounts) |
 | `credit_card_id` | integer |  | Credit card the payment was made with (see crunch_list_credit_cards) |
 | `dry_run` | boolean |  | Preview: return the request that would be sent (for an update, the fields that would change) without sending it |
@@ -773,7 +774,7 @@ List expenses (purchases, receipts and bills), newest first, filtered by supplie
 | `from` | string |  | Expenses dated on or after (YYYY-MM-DD) |
 | `has_attachment` | boolean |  | Only expenses with (true) or without (false) a receipt attached |
 | `limit` | integer |  | Maximum number of items to return. On paged lists with all=true, paging also stops after this many results (default 1000, at most 10000) |
-| `page` | integer |  | Page to fetch, starting at 0 (default 0) |
+| `page` | integer |  | Page to fetch, starting at 0 (default 0). Ignored when every page is fetched |
 | `page_size` | integer |  | Results per page, up to 200 (default 50) |
 | `payment_from` | string |  | Paid on or after (YYYY-MM-DD) |
 | `payment_method` | string |  | Only expenses paid this way, for example EFT |
@@ -903,7 +904,7 @@ List recurring expenses (regular bills such as rent, phone or software subscript
 | `all` | boolean |  | Fetch every page (up to limit results, default 1000) instead of a single page |
 | `fields` | string[] |  | Keep only these fields (dot paths, such as supplier.companyName) |
 | `limit` | integer |  | Maximum number of items to return. On paged lists with all=true, paging also stops after this many results (default 1000, at most 10000) |
-| `page` | integer |  | Page to fetch, starting at 0 (default 0) |
+| `page` | integer |  | Page to fetch, starting at 0 (default 0). Ignored when every page is fetched |
 | `page_size` | integer |  | Results per page, up to 200 (default 50) |
 | `raw` | boolean |  | Return the full objects from the API instead of compact summaries (larger) |
 | `search` | string |  | Case-insensitive substring match on any value |
@@ -977,13 +978,14 @@ Attach files (for example timesheets) to a sales invoice. Existing attachments a
 
 🟠 write
 
-Record a payment received from a customer against an issued invoice (full or part payment). This records the payment but doesn't reconcile the matching bank statement entry. Existing payments are kept.
+Record a payment received from a customer against an issued invoice (full or part payment). This records the payment but doesn't reconcile the matching bank statement entry. Existing payments are kept. Refuses a payment that matches an existing one (same date, amount and payment method) unless allow_duplicate=true.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `amount` | number \| string | yes | Amount received, for example 120.00 |
 | `date` | string | yes | Date the customer paid (YYYY-MM-DD) |
 | `invoice_id` | integer | yes | Invoice ID (see crunch_list_invoices) |
+| `allow_duplicate` | boolean |  | Record the payment even if one with the same date, amount and payment method is already there (default false: refuse, and name the existing payment) |
 | `bank_account_id` | integer |  | Bank account the money went into (defaults to the invoice's bank account) |
 | `dry_run` | boolean |  | Preview: return the request that would be sent (for an update, the fields that would change) without sending it |
 | `payment_method` | string |  | Payment method name (default EFT; see crunch_list_payment_methods for=invoices) |
@@ -1122,7 +1124,7 @@ Get sales invoice totals: with no filters, everything invoiced and still outstan
 
 🟠 write · destructive
 
-Issue a draft sales invoice: it gets its invoice number and is posted to your accounts. This is final (correct mistakes afterwards with a credit note in Crunch). It does not email the customer; use crunch_email_invoice for that. Asks the user to confirm first, showing what will change (or needs confirm: true when the client can't ask).
+Issue a draft sales invoice: it gets its invoice number and is posted to your accounts. This is final (correct mistakes afterwards with a credit note in Crunch). Returns the number. Issuing does not email the customer; use crunch_email_invoice for that, but payment reminders that are on (send_reminders in crunch_get_invoice) may. Asks the user to confirm first, showing what will change (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -1142,12 +1144,12 @@ List sales invoices, newest first: number, customer, dates, status, amounts and 
 | `client_id` | integer |  | Only this client's invoices (see crunch_list_clients) |
 | `fields` | string[] |  | Keep only these fields (dot paths, such as supplier.companyName) |
 | `limit` | integer |  | Maximum number of items to return. On paged lists with all=true, paging also stops after this many results (default 1000, at most 10000) |
-| `page` | integer |  | Page to fetch, starting at 0 (default 0) |
+| `page` | integer |  | Page to fetch, starting at 0 (default 0). Ignored when every page is fetched |
 | `page_size` | integer |  | Results per page, up to 200 (default 50) |
 | `raw` | boolean |  | Return the full objects from the API instead of compact summaries (larger) |
 | `search` | string |  | Case-insensitive substring match on any value |
 | `sort` | string |  | Sort order as field,asc or field,desc, for example date,desc |
-| `status` | string |  | Only invoices with this status, as shown in the status field (for example DRAFT); fetches all pages and filters them here |
+| `status` | string |  | Only invoices with this status, as shown in the status field (for example DRAFT); fetches every page, whatever page says, and filters them here |
 
 ### crunch_remove_invoice_payment
 
@@ -1204,29 +1206,29 @@ Read-only reports built from your invoices and expenses: aged debtors and credit
 
 🟢 read
 
-What the business owes suppliers and for how long: the outstanding balance of every unpaid or part-paid expense, grouped by age (0-30, 31-60, 61-90 and over 90 days since the expense date, since Crunch's expenses have no due date) and by supplier, largest first. Reads every expense up to the report date, so it can take a few seconds on a large account. details=true also lists each expense.
+What the business owes suppliers and for how long: the outstanding balance of every unpaid or part-paid expense, grouped by age (0-30, 31-60, 61-90 and over 90 days since the expense date, since Crunch's expenses have no due date) and by supplier, largest first. The balances are always today's: with a past as_of_date, anything paid since then is missing or smaller, so it isn't what was owed on that date. Totals are in GBP, with any other currency kept apart in other_currencies. Reads every expense up to the report date, so it can take a few seconds on a large account. details=true also lists each expense.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `as_of_date` | string |  | Age the balances as of this date (YYYY-MM-DD; default today) |
+| `as_of_date` | string |  | Work out ages as of this date and leave out later records (YYYY-MM-DD; default today). The balances are still today's |
 | `details` | boolean |  | Also list each outstanding record with its age (default false: totals only) |
 
 ### crunch_get_aged_debtors
 
 🟢 read
 
-Who owes the business money and for how long: the outstanding balance of every issued sales invoice, grouped by days past its due date (current, 1-30, 31-60, 61-90 and over 90 days) and by customer, largest first. Drafts are left out. Reads every invoice, so it can take a few seconds on a large account. details=true also lists each invoice.
+Who owes the business money and for how long: the outstanding balance of every issued sales invoice, grouped by days past its due date (current, 1-30, 31-60, 61-90 and over 90 days) and by customer, largest first. Drafts are left out. The balances are always today's: with a past as_of_date, anything paid since then is missing or smaller, so it isn't what was owed on that date. Totals are in GBP, with any other currency kept apart in other_currencies. Reads every invoice, so it can take a few seconds on a large account. details=true also lists each invoice.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `as_of_date` | string |  | Age the balances as of this date (YYYY-MM-DD; default today) |
+| `as_of_date` | string |  | Work out ages as of this date and leave out later records (YYYY-MM-DD; default today). The balances are still today's |
 | `details` | boolean |  | Also list each outstanding record with its age (default false: totals only) |
 
 ### crunch_get_vat_summary
 
 🟢 read
 
-Net, VAT and gross by VAT type for a period, for sales (issued invoices by issue date) and purchases (expenses by expense date), with VAT on sales minus VAT on purchases. Use it to sense-check a VAT return; it is not one (Crunch's API has no VAT returns, and the Flat Rate Scheme and cash accounting work VAT out differently). Reads each invoice in the period, so long periods take a while.
+Net, VAT and gross by VAT type for a period, for sales (issued invoices by issue date) and purchases (expenses by expense date), with VAT on sales minus VAT on purchases. Totals are in GBP, with any other currency kept apart in other_currencies. Use it to sense-check a VAT return; it is not one (Crunch's API has no VAT returns, and the Flat Rate Scheme and cash accounting work VAT out differently). Reads each invoice in the period, so long periods take a while.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|

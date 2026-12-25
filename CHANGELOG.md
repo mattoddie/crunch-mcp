@@ -6,6 +6,22 @@ For crunch-mcp, the "public API" is the set of tool names, their arguments, the 
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** with `CRUNCH_ALLOW_DELETES=false`, updates (`changes` and raw `PUT` requests) must send existing payments and attachments back unchanged. Before, only their IDs were checked, so an update could still set a payment to zero or replace an attachment with an empty file. This includes a recurring expense's payment template.
+- **Breaking:** `crunch_add_invoice_payment` and `crunch_add_expense_payment` refuse a payment with the same date, amount and payment method as an existing one, so a repeated call doesn't record it twice. Pass the new `allow_duplicate: true` for a second, identical payment.
+- The aged debtors and creditors reports and the VAT summary no longer add other currencies to sterling: they're under `other_currencies`. `crunch_get_invoice` and `crunch_list_credit_notes` show a currency other than sterling.
+- `crunch_get_invoice` shows the invoice `number` and whether payment reminders are on (`send_reminders`). `crunch_issue_invoice` returns the number, and its question warns you when reminders are on.
+
+### Fixed
+
+- When a change gets no answer from Crunch (a timeout, a dropped connection or a gateway error), the error says it may have been made and to check first. Before, a timeout read as if Crunch couldn't be reached, which invited a second try.
+- The aged reports say when a past `as_of_date` leaves out what's been paid since: Crunch only gives today's balances.
+- List tools no longer skip records: when `limit` cuts a page short there's no `next_page`, and `page` is ignored with `all: true` or an invoice `status`, which read every page.
+- The questions before deleting or issuing an invoice no longer call an issued invoice a draft when Crunch leaves out its number.
+- The audit log and error messages no longer include the part of an attachment link that can hold a sharing token. **Check existing audit logs before sharing them.**
+- An expense that fails because of a bad attachment no longer leaves behind the supplier created for it. If Crunch refuses the expense itself, the error names the new supplier.
+
 ## [0.9.0] - 2026-12-24
 
 Issuing an invoice, deleting a record and removing a payment now ask you to confirm through your MCP client, so with clients that support it the model can't use those tools on its own. This release has **breaking changes**: see Changed below, especially if your client doesn't support elicitation. crunch-mcp still has 74 tools (40 read, 24 write, 9 delete and 1 email) and 6 prompts.
