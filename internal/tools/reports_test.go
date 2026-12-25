@@ -106,3 +106,15 @@ func TestAgedReportsKeepCurrenciesApart(t *testing.T) {
 		t.Errorf("items: %v", items)
 	}
 }
+
+func TestAgedCreditorsKeepCurrenciesApart(t *testing.T) {
+	env := newEnv(t)
+	env.mock.On("GET", "/expenses", crunchtest.JSON(Obj{"last": true, "content": []any{
+		Obj{"id": 1, "postingDate": "2026-02-01", "outstandingBalance": 1000, "currency": "EUR", "supplier": Obj{"id": 1, "companyName": "A"}},
+		Obj{"id": 2, "postingDate": "2026-02-01", "outstandingBalance": 100, "supplier": Obj{"id": 1, "companyName": "A"}},
+	}}))
+	res := env.obj("crunch_get_aged_creditors", nil)
+	if num(res["total_outstanding"]) != 100 || num(crunch.Get(res, "other_currencies", "EUR", "total_outstanding")) != 1000 {
+		t.Errorf("%v", res)
+	}
+}

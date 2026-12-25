@@ -205,6 +205,8 @@ func (l *auditLog) warn(err any) {
 // login's redirected URL carries the authorisation code) and bank and card numbers.
 var secretKeyRe = regexp.MustCompile(`(?i)token|secret|password|verifier|authorization|^code$|^state$|redirected_?url|card_?number|account_?number|sort_?code|iban`)
 
+var webLinkRe = regexp.MustCompile(`(?i)^\s*https?://`)
+
 // redact returns the arguments with secrets replaced and file contents shortened.
 func redact(v any) any {
 	switch x := v.(type) {
@@ -229,6 +231,9 @@ func redact(v any) any {
 		}
 		return out
 	case string:
+		if webLinkRe.MatchString(x) { // an attachment link in another argument
+			return redactLink(x)
+		}
 		// File contents and other long values are summarised, so the log stays small
 		// and doesn't hold copies of receipts.
 		s, _ := crunch.ShortenFiles(x).(string)

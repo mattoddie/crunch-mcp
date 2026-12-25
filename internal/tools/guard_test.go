@@ -199,8 +199,17 @@ func TestAuditLogKeepsNoAttachmentLinks(t *testing.T) {
 			t.Errorf("%s: %q", u, msg)
 		}
 	}
+	attachmentServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", "https://contoso.sharepoint.com/%zz?tempauth=FAKETOKEN")
+		w.WriteHeader(http.StatusFound)
+	})
+	if msg, _ := attachFromURL(env, "https://contoso.sharepoint.com/file"); !strings.Contains(msg, "redirect") || strings.Contains(msg, "FAKETOKEN") {
+		t.Errorf("malformed redirect: %q", msg)
+	}
+	// A link given as the wrong argument.
+	env.callErr("crunch_add_invoice_attachment", map[string]any{"invoice_id": 500, "attachments": []any{map[string]any{"filename": "a.pdf", "file_path": "https://1drv.ms/b/FAKETOKEN"}}})
 	entries := readAudit(t, file)
-	if len(entries) != 3 || strings.Contains(asJSON(t, entries), "FAKETOKEN") {
+	if len(entries) != 5 || strings.Contains(asJSON(t, entries), "FAKETOKEN") {
 		t.Errorf("audit log: %s", asJSON(t, entries))
 	}
 	if !strings.Contains(asJSON(t, entries[0]), "https://1drv.ms/[redacted]") {

@@ -261,6 +261,10 @@ func TestInvoiceSummaryShowsCurrencyNumberAndReminders(t *testing.T) {
 	if res := env.obj("crunch_get_invoice", map[string]any{"invoice_id": 501}); res["currency"] != "EUR" || res["number"] != "INV-2" || res["send_reminders"] != true {
 		t.Errorf("summary: %v", res)
 	}
+	env.mock.On("GET", "/invoices/502", crunchtest.JSON(Obj{"id": 502, "payment": Obj{"paymentTerms": Obj{"sendReminders": nil}}}))
+	if res := env.obj("crunch_get_invoice", map[string]any{"invoice_id": 502}); res["send_reminders"] != nil {
+		t.Errorf("reminders unset: %v", res)
+	}
 	env.mock.On("GET", "/invoices/500", crunchtest.JSON(jsonObj(t, invoiceFixture)))
 	if res := env.obj("crunch_get_invoice", map[string]any{"invoice_id": 500}); res["currency"] != nil || res["send_reminders"] != nil {
 		t.Errorf("sterling, no reminders: %v", res)

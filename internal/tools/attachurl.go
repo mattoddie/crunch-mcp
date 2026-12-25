@@ -75,7 +75,10 @@ func (c *Context) checkAttachmentURL(u *url.URL) error {
 func withoutURL(err error) error {
 	var ue *url.Error
 	if errors.As(err, &ue) {
-		return ue.Err
+		err = ue.Err
+	}
+	if strings.Contains(err.Error(), "Location header") { // net/http quotes the whole link
+		return errors.New("the server sent a redirect that can't be followed")
 	}
 	return err
 }

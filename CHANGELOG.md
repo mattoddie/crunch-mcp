@@ -15,7 +15,7 @@ For crunch-mcp, the "public API" is the set of tool names, their arguments, the 
 
 ### Fixed
 
-- When a change gets no answer from Crunch (a timeout, a dropped connection or a gateway error), the error says it may have been made and to check first. Before, a timeout read as if Crunch couldn't be reached, which invited a second try.
+- When a change gets no answer from Crunch (a timeout, a dropped connection or a gateway error), or the answer can't be read, the error says it may have been made and to check first. Before, a timeout read as if Crunch couldn't be reached, which invited a second try.
 - The aged reports say when a past `as_of_date` leaves out what's been paid since: Crunch only gives today's balances.
 - List tools no longer skip records: when `limit` cuts a page short there's no `next_page`, and `page` is ignored with `all: true` or an invoice `status`, which read every page.
 - The questions before deleting or issuing an invoice no longer call an issued invoice a draft when Crunch leaves out its number.

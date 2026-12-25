@@ -140,7 +140,7 @@ func summarizeInvoiceFull(i Obj) Obj {
 		"currency":           crunch.Currency(i),
 		"line_item_type":     crunch.Str(i, "lineItemType"),
 		"payment_terms_days": crunch.Get(i, "payment", "paymentTerms", "days"),
-		"send_reminders":     remindersOn(i),
+		"send_reminders":     sendsReminders(i),
 		"bank_account":       firstNonEmpty(crunch.Str(i, "bankAccount", "displayableName"), crunch.Str(i, "bankAccount", "id")),
 		"note":               crunch.Str(i, "note", "text"),
 		"recurring":          crunch.Bool(i, "recurring"),
@@ -175,6 +175,12 @@ func isDraft(i Obj) bool {
 		return strings.EqualFold(status, "DRAFT")
 	}
 	return crunch.Str(i, "invoiceNumber") == ""
+}
+
+// sendsReminders reports whether an invoice has payment reminders on. (remindersOn is for
+// checking input, so it takes anything but false as on, even null.)
+func sendsReminders(i Obj) bool {
+	return crunch.Bool(i, "payment", "paymentTerms", "sendReminders")
 }
 
 const remindersWarning = "Payment reminders are on, so Crunch may email the customer."
@@ -456,7 +462,7 @@ func registerInvoices(c *Context) {
 			which = fmt.Sprintf(" %d", a.InvoiceID) + inBrackets("status", crunch.Str(i, "status"))
 		}
 		reminders := ""
-		if remindersOn(i) {
+		if sendsReminders(i) {
 			reminders = " " + remindersWarning
 		}
 		return question{fmt.Sprintf("Issue invoice%s%s%s%s? Issuing is final: mistakes need a credit note.%s",
@@ -475,7 +481,7 @@ func registerInvoices(c *Context) {
 				set(out, "number", crunch.Str(state, "invoiceNumber"))
 			}
 		}
-		if remindersOn(issued) {
+		if sendsReminders(issued) {
 			out["warning"] = remindersWarning
 		}
 		return out, nil

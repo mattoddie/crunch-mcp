@@ -208,3 +208,52 @@ func TestUnansweredChangesSayTheyMayHaveBeenMade(t *testing.T) {
 		t.Errorf("no connection: %v", err)
 	}
 }
+
+// An answer that can't be read, or an error after a 503 that was retried, can also follow a
+// change that was made.
+func TestLaterErrorsKeepTheWarning(t *testing.T) {
+	const warning = "check the record in Crunch before trying again"
+	var status []int // for each request in turn
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		code := status[0]
+		status = status[1:]
+		w.WriteHeader(code)
+		if code == http.StatusOK {
+			_, _ = w.Write([]byte("123"))
+		}
+	}))
+	defer srv.Close()
+	c, err := crunch.New(config.Crunch{APIURL: srv.URL + "/v1", AuthURL: srv.URL, AccessToken: "x", TokenFile: t.TempDir() + "/t.json", Timeout: 5 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	var out map[string]any
+	for _, tc := range []struct {
+		name   string
+		status []int
+		call   func() error
+		want   bool
+	}{
+		{"POST answered with a bare number", []int{200}, func() error { return c.Post(ctx, "/invoices", nil, nil, &out) }, true},
+		{"DELETE 503 then 404", []int{503, 404}, func() error { return c.Delete(ctx, "/invoices/1", nil, nil) }, true},
+		{"PUT 503 then 409", []int{503, 409}, func() error { return c.Put(ctx, "/invoices/1", nil, nil, nil) }, true},
+		{"PUT 503 then cancelled", []int{503}, func() error {
+			short, cancel := context.WithTimeout(ctx, 150*time.Millisecond) // the retry waits 250 ms
+			defer cancel()
+			return c.Put(short, "/invoices/1", nil, nil, nil)
+		}, true},
+		{"POST 502", []int{502}, func() error { return c.Post(ctx, "/invoices", nil, nil, nil) }, true},
+		{"POST 503", []int{503}, func() error { return c.Post(ctx, "/invoices", nil, nil, nil) }, true},
+		{"PUT 409", []int{409}, func() error { return c.Put(ctx, "/invoices/1", nil, nil, nil) }, false},
+		{"PUT 429 then 409", []int{429, 409}, func() error { return c.Put(ctx, "/invoices/1", nil, nil, nil) }, false},
+		{"GET 504", []int{504}, func() error { return c.Get(ctx, "/invoices", nil, nil) }, false},
+		{"GET 503 then 404", []int{503, 404}, func() error { return c.Get(ctx, "/invoices", nil, nil) }, false},
+		{"GET answered with a bare number", []int{200}, func() error { return c.Get(ctx, "/invoices", nil, &out) }, false},
+	} {
+		status = tc.status
+		if err := tc.call(); err == nil || strings.Contains(err.Error(), warning) != tc.want {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+}

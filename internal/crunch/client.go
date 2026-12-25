@@ -179,6 +179,9 @@ func (c *Client) Do(ctx context.Context, method, path string, q Query, body, out
 			*p = strings.TrimSpace(string(data))
 			return nil
 		}
+		if changes(method, cleanPath(path)) {
+			return fmt.Errorf("%s %s: Crunch accepted this, but its answer couldn't be read: %w.%s", method, path, err, mayHaveBeenMade)
+		}
 		return fmt.Errorf("%s %s: unexpected response: %w", method, path, err)
 	}
 	return nil
@@ -244,10 +247,17 @@ func (c *Client) send(ctx context.Context, method, path string, q Query, body an
 		}
 	}
 	refreshed := false
+	unsure := false // an earlier attempt at a change got a 503, which can follow the change
+	warned := func(err error) error {
+		if unsure {
+			return fmt.Errorf("%s %s: %w.%s", method, path, err, mayHaveBeenMade)
+		}
+		return err
+	}
 	for attempt := 0; ; attempt++ {
 		token, err := c.Auth.AccessToken(ctx)
 		if err != nil {
-			return nil, err
+			return nil, warned(err)
 		}
 		// Until there's a connection, nothing can have reached Crunch.
 		var connected atomic.Bool
@@ -263,7 +273,7 @@ func (c *Client) send(ctx context.Context, method, path string, q Query, body an
 		}
 		resp, err := c.http.Do(req)
 		if err != nil {
-			if connected.Load() && changes(method, path) {
+			if (connected.Load() || unsure) && changes(method, path) {
 				return nil, fmt.Errorf("%s %s: no answer from the Crunch API: %w.%s", method, path, err, mayHaveBeenMade)
 			}
 			return nil, fmt.Errorf("%s %s: could not reach the Crunch API: %w", method, path, err)
@@ -275,12 +285,13 @@ func (c *Client) send(ctx context.Context, method, path string, q Query, body an
 			resp.Body.Close()
 			refreshed = true
 			if _, err := c.Auth.Refresh(ctx, token); err != nil {
-				return nil, err
+				return nil, warned(err)
 			}
 			continue
 		}
 		if retryable(method, resp.StatusCode) && attempt < maxRetries {
 			resp.Body.Close()
+			unsure = unsure || (resp.StatusCode == http.StatusServiceUnavailable && changes(method, path))
 			delay := time.Duration(250<<attempt) * time.Millisecond
 			if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s > 0 {
 				delay = min(time.Duration(s)*time.Second, 10*time.Second)
@@ -288,14 +299,14 @@ func (c *Client) send(ctx context.Context, method, path string, q Query, body an
 			select {
 			case <-time.After(delay):
 			case <-ctx.Done():
-				return nil, ctx.Err()
+				return nil, warned(ctx.Err())
 			}
 			continue
 		}
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		resp.Body.Close()
 		advice := hint(resp.StatusCode, method)
-		if resp.StatusCode >= http.StatusBadGateway && resp.StatusCode <= http.StatusGatewayTimeout && changes(method, path) {
+		if unsure || (resp.StatusCode >= http.StatusBadGateway && resp.StatusCode <= http.StatusGatewayTimeout && changes(method, path)) {
 			advice = mayHaveBeenMade
 		}
 		return nil, &Error{

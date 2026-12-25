@@ -203,6 +203,8 @@ func TestConfirmQuestionWording(t *testing.T) {
 			"Delete the invoice (id 503) for 120.00? This can't be undone."},
 		{"issuing an issued invoice without a number", "crunch_issue_invoice", "/invoices/503", Obj{"id": 503, "status": "ISSUED", "grossAmount": 120}, map[string]any{"invoice_id": 503},
 			"Issue invoice 503 (status ISSUED) for 120.00? Issuing is final"},
+		{"issuing with reminders unset", "crunch_issue_invoice", "/invoices/505", Obj{"id": 505, "status": "DRAFT", "grossAmount": 10, "payment": Obj{"paymentTerms": Obj{"sendReminders": nil}}}, map[string]any{"invoice_id": 505},
+			"Issue invoice draft 505 for 10.00? Issuing is final: mistakes need a credit note."},
 		{"issuing with reminders on", "crunch_issue_invoice", "/invoices/504", Obj{"id": 504, "status": "DRAFT", "grossAmount": 10, "payment": Obj{"paymentTerms": Obj{"sendReminders": true}}}, map[string]any{"invoice_id": 504},
 			"Issue invoice draft 504 for 10.00? Issuing is final: mistakes need a credit note. Payment reminders are on, so Crunch may email the customer."},
 		{"issued invoice in euros", "crunch_delete_invoice", "/invoices/501", euroInvoice, map[string]any{"invoice_id": 501},

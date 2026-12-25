@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mattoddie/crunch-mcp/internal/crunch"
 	"github.com/mattoddie/crunch-mcp/internal/crunch/crunchtest"
 )
 
@@ -84,8 +85,13 @@ func TestVATSummaryKeepsCurrenciesApart(t *testing.T) {
 	env.mock.On("GET", "/invoices", crunchtest.JSON(Obj{"last": true, "content": []any{euros, pounds}}))
 	env.mock.On("GET", "/invoices/1", crunchtest.JSON(euros))
 	env.mock.On("GET", "/invoices/2", crunchtest.JSON(pounds))
-	env.mock.On("GET", "/expenses", crunchtest.JSON(Obj{"last": true, "content": []any{}}))
+	env.mock.On("GET", "/expenses", crunchtest.JSON(Obj{"last": true, "content": []any{
+		Obj{"id": 3, "postingDate": "2026-07-07", "currency": "USD", "expenseLineItems": []any{Obj{"vatType": "Standard", "amount": Obj{"grossAmount": 60, "vatAmount": 10, "netAmount": 50}}}},
+	}}))
 	res := env.obj("crunch_get_vat_summary", map[string]any{"from": "2026-07-01", "to": "2026-09-30"})
+	if num(crunch.Get(res, "other_currencies", "USD", "vat_on_sales_minus_purchases")) != -10 {
+		t.Errorf("dollars: %v", res)
+	}
 	if num(res["vat_on_sales_minus_purchases"]) != 20 || num(res["sales"].(Obj)["invoices"]) != 1 || res["credit_notes"] != nil {
 		t.Errorf("sterling: %v", res)
 	}

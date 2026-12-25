@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -163,13 +164,20 @@ func changedEntry(have, list any) (changed any, rest []any) {
 	return nil, rest
 }
 
-// reusedID returns the first of ids that one of entries has, as {id}, or nil. The name may
-// be in any letter case.
+// plainIDRe is an id written the one normal way.
+var plainIDRe = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
+
+// reusedID returns the first id of entries that is one of ids, as {id}, or nil. The name may
+// be in any letter case. An id that isn't a plain whole number ("0600", 600.4) counts too,
+// because Crunch may read it as one that's there.
 func reusedID(entries []any, ids []string) any {
 	for _, e := range entries {
 		o, _ := e.(map[string]any)
 		for k := range o {
-			if strings.EqualFold(k, "id") && slices.Contains(ids, crunch.Str(o, k)) {
+			if !strings.EqualFold(k, "id") || o[k] == nil {
+				continue
+			}
+			if id := crunch.Str(o, k); slices.Contains(ids, id) || !plainIDRe.MatchString(id) {
 				return Obj{"id": o[k]}
 			}
 		}

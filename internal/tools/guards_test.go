@@ -441,6 +441,14 @@ func TestUpdatesKeepEntriesUnchangedWithoutDeletes(t *testing.T) {
 		// The original is still there, but a second entry with its id would replace it.
 		{"crunch_update_invoice", invoice(Obj{"attachments": []any{attachment, empty}}), "attachments (id 0)"},
 		{"crunch_update_invoice", invoice(Obj{"attachments": []any{attachment, Obj{"ID": "0", "fileContents": "data:,"}}}), "attachments (id 0)"},
+		// Crunch may read an id leniently, so one that isn't a plain number is refused too.
+		{"crunch_update_invoice", invoice(Obj{"attachments": []any{attachment, Obj{"id": "00", "fileContents": "data:,"}}}), "attachments (id 00)"},
+		{"crunch_update_invoice", invoice(Obj{"attachments": []any{attachment, Obj{"id": 0.4, "fileContents": "data:,"}}}), "attachments (id 0.4)"},
+		{"crunch_api_request", rawPut("/invoices/500", jsonObj(t, invoiceFixture), Obj{"payments": []any{unchangedPayment, Obj{"id": " 600", "amount": 0}}}), "payments (id  600)"},
+		{"crunch_api_request", rawPut("/invoices/500", jsonObj(t, invoiceFixture), Obj{"payments": []any{unchangedPayment, Obj{"id": "+600", "amount": 0}}}), "payments (id +600)"},
+		// The lists' names in another letter case.
+		{"crunch_update_invoice", invoice(Obj{"Attachments": []any{empty}}), `"attachments"`},
+		{"crunch_api_request", rawPut("/invoices/500", jsonObj(t, invoiceFixture), Obj{"Payments": []any{Obj{"id": 600, "amount": 0}}}), `"payments"`},
 		{"crunch_update_expense", map[string]any{"expense_id": 77, "changes": Obj{"attachments": []any{Obj{"id": 0, "fileName": "x", "fileContents": "data:,"}}}}, "attachments (id 0)"},
 		{"crunch_update_recurring_expense", map[string]any{"recurring_expense_id": 8, "changes": Obj{"supplierPayments": []any{Obj{"id": 1, "amount": 0}}}}, "supplierPayments (id 1)"},
 		{"crunch_api_request", rawPut("/invoices/500", jsonObj(t, invoiceFixture), Obj{"payments": []any{Obj{"id": 600, "amount": 0}}}), "payments (id 600)"},
@@ -448,7 +456,7 @@ func TestUpdatesKeepEntriesUnchangedWithoutDeletes(t *testing.T) {
 		{"crunch_api_request", rawPut("/expenses/77", jsonObj(t, expenseFixture), Obj{"attachments": []any{Obj{"id": 0, "fileContents": "data:,"}}}), "attachments (id 0)"},
 		{"crunch_api_request", rawPut("/expenses/recurring-expenses/8", recurring, Obj{"supplierPayments": []any{Obj{"id": 1}}}), "supplierPayments (id 1)"},
 	} {
-		if msg := env.callErr(c.tool, c.args); !strings.Contains(msg, c.want) || !strings.Contains(msg, "CRUNCH_ALLOW_DELETES") {
+		if msg := env.callErr(c.tool, c.args); !strings.Contains(msg, c.want) || (!strings.Contains(msg, "CRUNCH_ALLOW_DELETES") && !strings.Contains(msg, "field name")) {
 			t.Errorf("%s %v: %s", c.tool, c.args, msg)
 		}
 	}
