@@ -8,6 +8,8 @@ For crunch-mcp, the "public API" is the set of tool names, their arguments, the 
 
 ## [0.10.0] - 2026-12-26
 
+This release protects existing payments and attachments, refuses duplicate payments, and corrects reports and paging. It has **breaking changes**: see Changed below. crunch-mcp still has 74 tools (40 read, 24 write, 9 delete and 1 email) and 6 prompts.
+
 ### Changed
 
 - **Breaking:** with `CRUNCH_ALLOW_DELETES=false`, updates (`changes` and raw `PUT` requests) must send existing payments and attachments back unchanged. Before, only their IDs were checked, so an update could still set a payment to zero or replace an attachment with an empty file. This includes a recurring expense's payment template.
