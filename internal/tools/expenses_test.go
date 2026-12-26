@@ -291,3 +291,56 @@ func TestCreateExpenseRefusesDuplicates(t *testing.T) {
 		t.Errorf("sent %d expenses, want 4", n)
 	}
 }
+
+// limit cuts the page after Crunch chose it, so next_page would skip what was cut.
+func TestLimitDoesNotSkipToTheNextPage(t *testing.T) {
+	env := newEnv(t)
+	env.mock.On("GET", "/expenses", func(r crunchtest.Request, _ []string) (int, any) {
+		var page []any
+		for i := range 50 {
+			page = append(page, Obj{"id": i + 1, "note": "x"})
+		}
+		return 200, Obj{"content": page, "totalElements": 200, "totalPages": 4, "last": false}
+	})
+	for _, args := range []map[string]any{{"limit": 10}, {"limit": 10, "search": "x"}} {
+		res := env.obj("crunch_list_expenses", args)
+		if note, _ := res["note"].(string); num(res["returned"]) != 10 || res["next_page"] != nil || !strings.Contains(note, "page_size") {
+			t.Errorf("%v: next_page %v, note %v", args, res["next_page"], res["note"])
+		}
+	}
+	if res := env.obj("crunch_list_expenses", map[string]any{"limit": 50}); num(res["next_page"]) != 1 || res["note"] != nil {
+		t.Errorf("nothing cut: next_page %v, note %v", res["next_page"], res["note"])
+	}
+}
+
+// Everything that can be checked is, before a supplier is created for the expense.
+func TestFailedExpenseLeavesNoSupplierBehind(t *testing.T) {
+	env := newEnv(t)
+	env.mock.On("GET", "/expenses/suppliers", crunchtest.JSON(Obj{"content": []any{}}))
+	args := func(extra Obj) map[string]any {
+		return deepMerge(Obj{"supplier_name": "New Co", "create_supplier": true, "posting_date": "2026-09-14",
+			"line_items": []any{Obj{"expense_type": "TELEPHONE", "vat_type": "Standard", "gross_amount": 10}}}, extra)
+	}
+	if msg := env.callErr("crunch_create_expense", args(Obj{"attachments": []any{Obj{"filename": "a.pdf", "content_base64": "***"}}})); !strings.Contains(msg, "base64") {
+		t.Errorf("bad attachment: %s", msg)
+	}
+	if sent := env.writesSent(); len(sent) != 0 {
+		t.Fatalf("sent %v", sent)
+	}
+	// A new supplier has no expenses to duplicate, so a failing check can't get in the way
+	// (GET /expenses isn't mocked).
+	env.call("crunch_create_expense", args(nil))
+
+	// When Crunch refuses the expense itself, the error names the supplier it leaves.
+	refuse := func(crunchtest.Request, []string) (int, any) { return 400, Obj{"message": "closed period"} }
+	env.mock.On("POST", "/expenses", refuse)
+	env.mock.On("POST", "/expenses/recurring-expenses", refuse)
+	env.mock.On("POST", "/expenses/suppliers", crunchtest.JSON(Obj{"id": 55}))
+	recurring := args(Obj{"recurrence": Obj{"frequency": "MONTHLY", "next_occurrence_date": "2026-10-01"}})
+	delete(recurring, "posting_date")
+	for tool, a := range map[string]map[string]any{"crunch_create_expense": args(nil), "crunch_create_recurring_expense": recurring} {
+		if msg := env.callErr(tool, a); !strings.Contains(msg, "closed period") || !strings.Contains(msg, `supplier "New Co" (id 55) was created for this expense`) {
+			t.Errorf("%s: %s", tool, msg)
+		}
+	}
+}

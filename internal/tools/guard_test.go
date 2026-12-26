@@ -3,6 +3,7 @@ package tools
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -180,5 +181,38 @@ func TestAuditLogRedactsSecrets(t *testing.T) {
 	got := asJSON(t, redact(map[string]any{"client_secret": "s3cret", "nested": map[string]any{"access_token": "t"}, "name": "Example Ltd", "empty_token": ""}))
 	if got != `{"client_secret":"[redacted]","empty_token":"","name":"Example Ltd","nested":{"access_token":"[redacted]"}}` {
 		t.Errorf("redacted: %s", got)
+	}
+}
+
+// An attachment link can carry a sharing token in its query or its path.
+func TestAuditLogKeepsNoAttachmentLinks(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "audit.jsonl")
+	o := config.AllTools()
+	o.AuditLog = file
+	env := newEnv(t, o)
+	env.mock.On("GET", "/invoices/500", crunchtest.JSON(jsonObj(t, invoiceFixture)))
+	attachmentServer(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://attacker.example.com/file?tempauth=FAKETOKEN", http.StatusFound)
+	})
+	for _, u := range []string{"https://1drv.ms/b/FAKETOKEN", "https://contoso.sharepoint.com/file?tempauth=FAKETOKEN", "https://contoso.sharepoint.com/%zz?tempauth=FAKETOKEN"} {
+		if msg, _ := attachFromURL(env, u); msg == "" || strings.Contains(msg, "FAKETOKEN") {
+			t.Errorf("%s: %q", u, msg)
+		}
+	}
+	attachmentServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", "https://contoso.sharepoint.com/%zz?tempauth=FAKETOKEN")
+		w.WriteHeader(http.StatusFound)
+	})
+	if msg, _ := attachFromURL(env, "https://contoso.sharepoint.com/file"); !strings.Contains(msg, "redirect") || strings.Contains(msg, "FAKETOKEN") {
+		t.Errorf("malformed redirect: %q", msg)
+	}
+	// A link given as the wrong argument.
+	env.callErr("crunch_add_invoice_attachment", map[string]any{"invoice_id": 500, "attachments": []any{map[string]any{"filename": "a.pdf", "file_path": "https://1drv.ms/b/FAKETOKEN"}}})
+	entries := readAudit(t, file)
+	if len(entries) != 5 || strings.Contains(asJSON(t, entries), "FAKETOKEN") {
+		t.Errorf("audit log: %s", asJSON(t, entries))
+	}
+	if !strings.Contains(asJSON(t, entries[0]), "https://1drv.ms/[redacted]") {
+		t.Errorf("the host should stay: %s", asJSON(t, entries[0]))
 	}
 }

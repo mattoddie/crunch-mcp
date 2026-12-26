@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -204,6 +205,8 @@ func (l *auditLog) warn(err any) {
 // login's redirected URL carries the authorisation code) and bank and card numbers.
 var secretKeyRe = regexp.MustCompile(`(?i)token|secret|password|verifier|authorization|^code$|^state$|redirected_?url|card_?number|account_?number|sort_?code|iban`)
 
+var webLinkRe = regexp.MustCompile(`(?i)^\s*https?://`)
+
 // redact returns the arguments with secrets replaced and file contents shortened.
 func redact(v any) any {
 	switch x := v.(type) {
@@ -212,6 +215,10 @@ func redact(v any) any {
 		for k, val := range x {
 			if secretKeyRe.MatchString(k) && val != nil && val != "" {
 				out[k] = "[redacted]"
+				continue
+			}
+			if link, ok := val.(string); ok && link != "" && strings.EqualFold(k, "url") {
+				out[k] = redactLink(link)
 				continue
 			}
 			out[k] = redact(val)
@@ -224,6 +231,9 @@ func redact(v any) any {
 		}
 		return out
 	case string:
+		if webLinkRe.MatchString(x) { // an attachment link in another argument
+			return redactLink(x)
+		}
 		// File contents and other long values are summarised, so the log stays small
 		// and doesn't hold copies of receipts.
 		s, _ := crunch.ShortenFiles(x).(string)
@@ -233,6 +243,16 @@ func redact(v any) any {
 		return s
 	}
 	return v
+}
+
+// redactLink keeps only an attachment link's scheme and host: the rest can carry a token
+// that opens the file, in the path as well as the query.
+func redactLink(link string) string {
+	u, err := url.Parse(strings.TrimSpace(link))
+	if err != nil || u.Host == "" {
+		return "[redacted]"
+	}
+	return u.Scheme + "://" + u.Host + "/[redacted]"
 }
 
 // maxLoggedString is the longest argument value the audit log keeps whole.

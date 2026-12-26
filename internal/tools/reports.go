@@ -88,7 +88,8 @@ func (t *agedTotals) add(bucket, party string, partyID any, amount int64) {
 	p.buckets[bucket] += amount
 }
 
-func (t *agedTotals) result(asOf, partyLabel string, items []Obj, truncated bool) Obj {
+// summary is the totals as {total_outstanding, buckets, by_<party>}.
+func (t *agedTotals) summary(partyLabel string) Obj {
 	var grand int64
 	buckets := Obj{}
 	for _, b := range t.buckets {
@@ -118,21 +119,66 @@ func (t *agedTotals) result(asOf, partyLabel string, items []Obj, truncated bool
 		}
 		byParty = append(byParty, row)
 	}
-	out := Obj{"as_of": asOf, "total_outstanding": poundsFromPence(grand), "buckets": buckets, "by_" + partyLabel: byParty}
+	out := Obj{"total_outstanding": poundsFromPence(grand), "buckets": buckets, "by_" + partyLabel: byParty}
 	if byParty == nil {
 		out["by_"+partyLabel] = []Obj{}
-	}
-	if items != nil {
-		out["items"] = items
-	}
-	if truncated {
-		out["note"] = "Crunch returned more records than this report reads (10000); the totals only cover the first 10000."
 	}
 	return out
 }
 
+// agedReport keeps the totals of each currency apart: sterling's (under "") are the
+// report's own, and the others go under other_currencies.
+type agedReport struct {
+	buckets    []string
+	currencies map[string]*agedTotals
+}
+
+func newAgedReport(buckets []string) *agedReport {
+	return &agedReport{buckets: buckets, currencies: map[string]*agedTotals{"": newAgedTotals(buckets)}}
+}
+
+func (r *agedReport) add(currency, bucket, party string, partyID any, amount int64) {
+	t := r.currencies[currency]
+	if t == nil {
+		t = newAgedTotals(r.buckets)
+		r.currencies[currency] = t
+	}
+	t.add(bucket, party, partyID, amount)
+}
+
+func (r *agedReport) result(asOf, partyLabel string, items []Obj, truncated bool) Obj {
+	out := r.currencies[""].summary(partyLabel)
+	out["as_of"] = asOf
+	other := Obj{}
+	for currency, t := range r.currencies {
+		if currency != "" {
+			other[currency] = t.summary(partyLabel)
+		}
+	}
+	if len(other) > 0 {
+		out["other_currencies"] = other
+	}
+	if items != nil {
+		out["items"] = items
+	}
+	var notes []string
+	if asOf < time.Now().Format(time.DateOnly) {
+		notes = append(notes, "These are today's balances, aged as of "+asOf+", not what was owed that day: Crunch only gives current balances, so anything paid or credited since then is missing or smaller.")
+	}
+	if truncated {
+		notes = append(notes, "Crunch returned more records than this report reads (10000); the totals only cover the first 10000.")
+	}
+	if len(notes) > 0 {
+		out["note"] = strings.Join(notes, " ")
+	}
+	return out
+}
+
+// agedHelp is the part of both aged reports' descriptions about what the figures cover.
+const agedHelp = "The balances are always today's: with a past as_of_date, anything paid since then is missing or smaller, so it isn't what was owed on that date. Totals are in GBP, with any other currency kept apart in other_currencies. "
+
 type agedArgs struct {
-	AsOf    Date `json:"as_of_date,omitempty" jsonschema:"Age the balances as of this date (YYYY-MM-DD; default today)"`
+	AsOf    Date `json:"as_of_date,omitempty" jsonschema:"Work out ages as of this date and leave out later records (YYYY-MM-DD; default today). The balances are still today's"`
 	Details bool `json:"details,omitempty" jsonschema:"Also list each outstanding record with its age (default false: totals only)"`
 }
 
@@ -178,7 +224,7 @@ func registerReports(c *Context) {
 	add(c, Def{
 		Toolset: "reports", Name: "crunch_get_aged_debtors", Title: "Aged debtors",
 		Description: "Who owes the business money and for how long: the outstanding balance of every issued sales invoice, grouped by days past its due date (current, 1-30, 31-60, 61-90 and over 90 days) and by customer, largest first. " +
-			"Drafts are left out. Reads every invoice, so it can take a few seconds on a large account. details=true also lists each invoice.",
+			"Drafts are left out. " + agedHelp + "Reads every invoice, so it can take a few seconds on a large account. details=true also lists each invoice.",
 	}, func(ctx context.Context, a agedArgs) (any, error) {
 		asOf, asOfStr, err := a.asOf()
 		if err != nil {
@@ -188,7 +234,7 @@ func registerReports(c *Context) {
 		if err != nil {
 			return nil, err
 		}
-		t := newAgedTotals(debtorBuckets)
+		t := newAgedReport(debtorBuckets)
 		var items []Obj
 		if a.Details {
 			items = []Obj{}
@@ -207,12 +253,12 @@ func registerReports(c *Context) {
 			}
 			days, _ := daysBetween(due, asOf)
 			bucket := debtorBucket(days)
-			t.add(bucket, crunch.Str(inv, "customerName"), crunch.ID(inv, "customerId"), outstanding)
+			t.add(crunch.Currency(inv), bucket, crunch.Str(inv, "customerName"), crunch.ID(inv, "customerId"), outstanding)
 			if a.Details {
 				items = append(items, crunch.Compact(Obj{
 					"id": crunch.ID(inv, "id"), "number": crunch.Str(inv, "invoiceNumber"), "customer": crunch.Str(inv, "customerName"),
 					"issued": crunch.Str(inv, "issuedDate"), "due": due, "days_overdue": max(days, 0), "bucket": bucket,
-					"outstanding": poundsFromPence(outstanding),
+					"outstanding": poundsFromPence(outstanding), "currency": crunch.Currency(inv),
 				}))
 			}
 		}
@@ -223,7 +269,7 @@ func registerReports(c *Context) {
 	add(c, Def{
 		Toolset: "reports", Name: "crunch_get_aged_creditors", Title: "Aged creditors",
 		Description: "What the business owes suppliers and for how long: the outstanding balance of every unpaid or part-paid expense, grouped by age (0-30, 31-60, 61-90 and over 90 days since the expense date, since Crunch's expenses have no due date) and by supplier, largest first. " +
-			"Reads every expense up to the report date, so it can take a few seconds on a large account. details=true also lists each expense.",
+			agedHelp + "Reads every expense up to the report date, so it can take a few seconds on a large account. details=true also lists each expense.",
 	}, func(ctx context.Context, a agedArgs) (any, error) {
 		asOf, asOfStr, err := a.asOf()
 		if err != nil {
@@ -233,7 +279,7 @@ func registerReports(c *Context) {
 		if err != nil {
 			return nil, err
 		}
-		t := newAgedTotals(creditorBuckets)
+		t := newAgedReport(creditorBuckets)
 		var items []Obj
 		if a.Details {
 			items = []Obj{}
@@ -248,11 +294,12 @@ func registerReports(c *Context) {
 				continue
 			}
 			bucket := creditorBucket(days)
-			t.add(bucket, crunch.Str(e, "supplier", "companyName"), crunch.ID(e, "supplier", "id"), outstanding)
+			t.add(crunch.Currency(e), bucket, crunch.Str(e, "supplier", "companyName"), crunch.ID(e, "supplier", "id"), outstanding)
 			if a.Details {
 				items = append(items, crunch.Compact(Obj{
 					"id": crunch.ID(e, "id"), "supplier": crunch.Str(e, "supplier", "companyName"), "reference": crunch.Str(e, "supplierReference"),
 					"date": crunch.Str(e, "postingDate"), "age_days": days, "bucket": bucket, "outstanding": poundsFromPence(outstanding),
+					"currency": crunch.Currency(e),
 				}))
 			}
 		}

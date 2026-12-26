@@ -9,9 +9,11 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/mattoddie/crunch-mcp/internal/config"
@@ -159,6 +161,9 @@ func (c *Client) Do(ctx context.Context, method, path string, q Query, body, out
 	defer resp.Body.Close()
 	data, err := readLimited(resp.Body)
 	if err != nil {
+		if changes(method, cleanPath(path)) {
+			return fmt.Errorf("%s %s: reading the response: %w.%s", method, path, err, mayHaveBeenMade)
+		}
 		return fmt.Errorf("%s %s: reading the response: %w", method, path, err)
 	}
 	if call := CallFrom(ctx); call != nil && method == http.MethodGet {
@@ -173,6 +178,9 @@ func (c *Client) Do(ctx context.Context, method, path string, q Query, body, out
 		if p, ok := out.(*any); ok {
 			*p = strings.TrimSpace(string(data))
 			return nil
+		}
+		if changes(method, cleanPath(path)) {
+			return fmt.Errorf("%s %s: Crunch accepted this, but its answer couldn't be read: %w.%s", method, path, err, mayHaveBeenMade)
 		}
 		return fmt.Errorf("%s %s: unexpected response: %w", method, path, err)
 	}
@@ -207,6 +215,10 @@ func cleanPath(path string) string {
 	return path
 }
 
+// mayHaveBeenMade is added to the error when a change was sent but Crunch's answer never
+// came: Crunch has no idempotency key, so trying again could make the change twice.
+const mayHaveBeenMade = " The change may have been made all the same: check the record in Crunch before trying again."
+
 func (c *Client) send(ctx context.Context, method, path string, q Query, body any, accept string) (resp *http.Response, err error) {
 	path = cleanPath(path)
 	if call := CallFrom(ctx); call != nil && changes(method, path) {
@@ -235,12 +247,22 @@ func (c *Client) send(ctx context.Context, method, path string, q Query, body an
 		}
 	}
 	refreshed := false
+	unsure := false // an earlier attempt at a change got a 503, which can follow the change
+	warned := func(err error) error {
+		if unsure {
+			return fmt.Errorf("%s %s: %w.%s", method, path, err, mayHaveBeenMade)
+		}
+		return err
+	}
 	for attempt := 0; ; attempt++ {
 		token, err := c.Auth.AccessToken(ctx)
 		if err != nil {
-			return nil, err
+			return nil, warned(err)
 		}
-		req, err := http.NewRequestWithContext(ctx, method, u, bytes.NewReader(payload))
+		// Until there's a connection, nothing can have reached Crunch.
+		var connected atomic.Bool
+		trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
+		req, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), method, u, bytes.NewReader(payload))
 		if err != nil {
 			return nil, err
 		}
@@ -251,6 +273,9 @@ func (c *Client) send(ctx context.Context, method, path string, q Query, body an
 		}
 		resp, err := c.http.Do(req)
 		if err != nil {
+			if (connected.Load() || unsure) && changes(method, path) {
+				return nil, fmt.Errorf("%s %s: no answer from the Crunch API: %w.%s", method, path, err, mayHaveBeenMade)
+			}
 			return nil, fmt.Errorf("%s %s: could not reach the Crunch API: %w", method, path, err)
 		}
 		if resp.StatusCode/100 == 2 {
@@ -260,12 +285,13 @@ func (c *Client) send(ctx context.Context, method, path string, q Query, body an
 			resp.Body.Close()
 			refreshed = true
 			if _, err := c.Auth.Refresh(ctx, token); err != nil {
-				return nil, err
+				return nil, warned(err)
 			}
 			continue
 		}
 		if retryable(method, resp.StatusCode) && attempt < maxRetries {
 			resp.Body.Close()
+			unsure = unsure || (resp.StatusCode == http.StatusServiceUnavailable && changes(method, path))
 			delay := time.Duration(250<<attempt) * time.Millisecond
 			if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s > 0 {
 				delay = min(time.Duration(s)*time.Second, 10*time.Second)
@@ -273,15 +299,19 @@ func (c *Client) send(ctx context.Context, method, path string, q Query, body an
 			select {
 			case <-time.After(delay):
 			case <-ctx.Done():
-				return nil, ctx.Err()
+				return nil, warned(ctx.Err())
 			}
 			continue
 		}
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		resp.Body.Close()
+		advice := hint(resp.StatusCode, method)
+		if unsure || (resp.StatusCode >= http.StatusBadGateway && resp.StatusCode <= http.StatusGatewayTimeout && changes(method, path)) {
+			advice = mayHaveBeenMade
+		}
 		return nil, &Error{
 			Status:  resp.StatusCode,
-			Message: fmt.Sprintf("%s %s failed (HTTP %d). Crunch's error message (quoted from the API): \"%s\".%s", method, path, resp.StatusCode, upstreamText(errorMessage(resp.StatusCode, data)), hint(resp.StatusCode, method)),
+			Message: fmt.Sprintf("%s %s failed (HTTP %d). Crunch's error message (quoted from the API): \"%s\".%s", method, path, resp.StatusCode, upstreamText(errorMessage(resp.StatusCode, data)), advice),
 		}
 	}
 }

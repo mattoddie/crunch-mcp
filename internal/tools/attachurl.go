@@ -71,12 +71,24 @@ func (c *Context) checkAttachmentURL(u *url.URL) error {
 	return nil
 }
 
+// withoutURL drops the URL from an error about it: it can carry a sharing token.
+func withoutURL(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
+	}
+	if strings.Contains(err.Error(), "Location header") { // net/http quotes the whole link
+		return errors.New("the server sent a redirect that can't be followed")
+	}
+	return err
+}
+
 // fetchAttachmentURL downloads an attachment and returns its content and the MIME type
 // the server gave (without parameters, "" when it didn't say or said octet-stream).
 func (c *Context) fetchAttachmentURL(ctx context.Context, raw string) ([]byte, string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
-		return nil, "", fmt.Errorf("attachment url: %w", err)
+		return nil, "", fmt.Errorf("attachment url: %w", withoutURL(err))
 	}
 	if err := c.checkAttachmentURL(u); err != nil {
 		return nil, "", err
@@ -89,7 +101,7 @@ func (c *Context) fetchAttachmentURL(ctx context.Context, raw string) ([]byte, s
 				return fmt.Errorf("too many redirects")
 			}
 			if err := c.checkAttachmentURL(req.URL); err != nil {
-				return fmt.Errorf("refusing redirect to %s: %w", req.URL.Redacted(), err)
+				return fmt.Errorf("refusing redirect to %s://%s: %w", req.URL.Scheme, req.URL.Host, err)
 			}
 			return nil
 		},
@@ -100,11 +112,7 @@ func (c *Context) fetchAttachmentURL(ctx context.Context, raw string) ([]byte, s
 	}
 	res, err := client.Do(req)
 	if err != nil {
-		var ue *url.Error
-		if errors.As(err, &ue) {
-			err = ue.Err // the URL can carry a sharing token; don't repeat it
-		}
-		return nil, "", fmt.Errorf("downloading the attachment from %s: %w", u.Hostname(), err)
+		return nil, "", fmt.Errorf("downloading the attachment from %s: %w", u.Hostname(), withoutURL(err))
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mattoddie/crunch-mcp/internal/crunch"
 	"github.com/mattoddie/crunch-mcp/internal/crunch/crunchtest"
 )
 
@@ -67,5 +68,53 @@ func TestAgedCreditors(t *testing.T) {
 	}
 	if msg := env.callErr("crunch_get_aged_creditors", map[string]any{"as_of_date": "2026-13-01"}); !strings.Contains(msg, "as_of_date") {
 		t.Errorf("bad date: %s", msg)
+	}
+}
+
+// Crunch only gives today's balances, so a report for a past date has to say so.
+func TestAgedReportsSayBalancesAreCurrent(t *testing.T) {
+	env := newEnv(t)
+	page := crunchtest.JSON(Obj{"last": true, "content": []any{}})
+	env.mock.On("GET", "/invoices", page)
+	env.mock.On("GET", "/expenses", page)
+	for _, tool := range []string{"crunch_get_aged_debtors", "crunch_get_aged_creditors"} {
+		if note, _ := env.obj(tool, map[string]any{"as_of_date": "2026-03-31"})["note"].(string); !strings.Contains(note, "today's balances") {
+			t.Errorf("%s for a past date: note %q", tool, note)
+		}
+		if res := env.obj(tool, nil); res["note"] != nil {
+			t.Errorf("%s for today: %v", tool, res["note"])
+		}
+	}
+}
+
+func TestAgedReportsKeepCurrenciesApart(t *testing.T) {
+	env := newEnv(t)
+	env.mock.On("GET", "/invoices", crunchtest.JSON(Obj{"last": true, "content": []any{
+		Obj{"id": 2, "customerName": "B", "status": "ISSUED", "issuedDate": "2026-02-01", "dueDate": "2026-03-01", "outstandingBalance": 1000, "currency": "EUR"},
+		Obj{"id": 3, "customerName": "B", "status": "ISSUED", "issuedDate": "2026-02-01", "dueDate": "2026-03-01", "outstandingBalance": 100, "currency": "POUND_STERLING"},
+	}}))
+	res := env.obj("crunch_get_aged_debtors", map[string]any{"as_of_date": "2026-03-31", "details": true})
+	if num(res["total_outstanding"]) != 100 || num(res["by_customer"].([]any)[0].(Obj)["total"]) != 100 {
+		t.Errorf("sterling: %v", res)
+	}
+	other, _ := res["other_currencies"].(Obj)
+	eur, _ := other["EUR"].(Obj)
+	if num(eur["total_outstanding"]) != 1000 || num(crunch.Get(eur, "buckets", "1_30", "amount")) != 1000 || len(eur["by_customer"].([]any)) != 1 {
+		t.Errorf("euros: %v", other)
+	}
+	if items := res["items"].([]any); len(items) != 2 || items[0].(Obj)["currency"] != "EUR" || items[1].(Obj)["currency"] != nil {
+		t.Errorf("items: %v", items)
+	}
+}
+
+func TestAgedCreditorsKeepCurrenciesApart(t *testing.T) {
+	env := newEnv(t)
+	env.mock.On("GET", "/expenses", crunchtest.JSON(Obj{"last": true, "content": []any{
+		Obj{"id": 1, "postingDate": "2026-02-01", "outstandingBalance": 1000, "currency": "EUR", "supplier": Obj{"id": 1, "companyName": "A"}},
+		Obj{"id": 2, "postingDate": "2026-02-01", "outstandingBalance": 100, "supplier": Obj{"id": 1, "companyName": "A"}},
+	}}))
+	res := env.obj("crunch_get_aged_creditors", nil)
+	if num(res["total_outstanding"]) != 100 || num(crunch.Get(res, "other_currencies", "EUR", "total_outstanding")) != 1000 {
+		t.Errorf("%v", res)
 	}
 }

@@ -94,7 +94,7 @@ func registerRecurring(c *Context) {
 		if date == "" {
 			date = a.Recurrence.NextOccurrenceDate
 		}
-		body, err := a.body(ctx, cl, date)
+		body, newSupplier, err := a.body(ctx, cl, date)
 		if err != nil {
 			return nil, err
 		}
@@ -102,8 +102,15 @@ func registerRecurring(c *Context) {
 		if a.PaymentMethod != "" || a.BankAccountID != nil {
 			body["supplierPayments"] = []Obj{{"date": date, "paymentTarget": paymentTarget(a.PaymentMethod, a.BankAccountID, nil, nil)}}
 		}
+		supplier, _ := body["supplier"].(Obj)
 		var out any
-		return out, cl.Post(ctx, "/expenses/recurring-expenses", nil, merge(body, a.Extra), &out)
+		if err := cl.Post(ctx, "/expenses/recurring-expenses", nil, merge(body, a.Extra), &out); err != nil {
+			if newSupplier {
+				err = a.leftBehind(err, supplier)
+			}
+			return nil, err
+		}
+		return out, nil
 	})
 
 	add(c, Def{

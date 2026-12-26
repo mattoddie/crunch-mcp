@@ -18,7 +18,7 @@ import (
 
 // PageArgs are the paging arguments of list tools over Spring-style paged endpoints.
 type PageArgs struct {
-	Page     *int   `json:"page,omitempty" jsonschema:"Page to fetch, starting at 0 (default 0)"`
+	Page     *int   `json:"page,omitempty" jsonschema:"Page to fetch, starting at 0 (default 0). Ignored when every page is fetched"`
 	PageSize *int   `json:"page_size,omitempty" jsonschema:"Results per page, up to 200 (default 50)"`
 	Sort     string `json:"sort,omitempty" jsonschema:"Sort order as field,asc or field,desc, for example date,desc"`
 	All      bool   `json:"all,omitempty" jsonschema:"Fetch every page (up to limit results, default 1000) instead of a single page"`
@@ -65,11 +65,18 @@ func fetchPaged(ctx context.Context, c *crunch.Client, path string, q crunch.Que
 		items = l.filter(items)
 		res["total"] = len(items)
 	}
-	return l.project(res, l.limit(items)), nil
+	kept := l.limit(items)
+	if !a.All && len(kept) < len(items) {
+		// The next page starts after everything fetched here, so it would skip what limit cut.
+		delete(res, "next_page")
+		res["note"] = fmt.Sprintf("limit left out %d of this page's %d results. To go through every result, leave limit out and use page_size with page, or all=true.", len(items)-len(kept), len(items))
+	}
+	return l.project(res, kept), nil
 }
 
 // fetchPages fetches one page, or every page with All, and returns the paging
 // details ({page, total, pages, next_page} or {total, truncated, note}) and the items.
+// All starts at the first page whatever Page says, so it never misses the ones before.
 func fetchPages(ctx context.Context, c *crunch.Client, path string, q crunch.Query, a PageArgs, defaultSort string) (Obj, []Obj, error) {
 	if q == nil {
 		q = crunch.Query{}
@@ -112,6 +119,7 @@ func fetchPages(ctx context.Context, c *crunch.Client, path string, q crunch.Que
 	if a.MaxItems != nil && *a.MaxItems > 0 {
 		maxItems = min(*a.MaxItems, maxPagedItems)
 	}
+	page = 0
 	var items []Obj
 	var total any
 	last := false

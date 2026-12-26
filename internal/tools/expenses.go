@@ -31,15 +31,42 @@ type Payment struct {
 	PersonID      *int64 `json:"person_id,omitempty" jsonschema:"For DIRECTORS_EXPENSES: the director who paid (see crunch_list_persons)"`
 }
 
+// defaultPaymentMethod is the payment method when none is given.
+const defaultPaymentMethod = "EFT"
+
 func paymentTarget(method string, bankAccount, creditCard, person *int64) Obj {
 	if method == "" {
-		method = "EFT"
+		method = defaultPaymentMethod
 	}
 	return set(Obj{"paymentMethod": Obj{"paymentMethodName": method}}, "bankAccount", ref(bankAccount), "creditCard", ref(creditCard), "person", ref(person))
 }
 
 func (p Payment) body() Obj {
 	return Obj{"date": p.Date, "amount": p.Amount, "paymentTarget": paymentTarget(p.PaymentMethod, p.BankAccountID, p.CreditCardID, p.PersonID)}
+}
+
+// DuplicateArg lets a payment tool record a payment that looks like a repeat.
+type DuplicateArg struct {
+	AllowDuplicate bool `json:"allow_duplicate,omitempty" jsonschema:"Record the payment even if one with the same date, amount and payment method is already there (default false: refuse, and name the existing payment)"`
+}
+
+const duplicatePaymentHelp = "Refuses a payment that matches an existing one (same date, amount and payment method) unless allow_duplicate=true."
+
+// checkPayment refuses a payment that existing already holds. Crunch has no idempotency
+// key, so a repeated or retried call would otherwise record the payment twice.
+func (d DuplicateArg) checkPayment(existing []Obj, date string, amount Money, method string) error {
+	if d.AllowDuplicate {
+		return nil
+	}
+	method = firstNonEmpty(method, defaultPaymentMethod)
+	for _, p := range existing {
+		had, ok := amountPence(p, "amount")
+		hadMethod := crunch.Str(p, "paymentTarget", "paymentMethod", "paymentMethodName")
+		if ok && had == pence(amount.Float()) && strings.HasPrefix(crunch.Str(p, "date"), date) && (hadMethod == "" || strings.EqualFold(hadMethod, method)) {
+			return fmt.Errorf("this looks like a duplicate: payment %s already has the same date (%s), amount (%.2f) and payment method. If this really is a separate payment, call again with allow_duplicate=true", crunch.Str(p, "id"), date, amount.Float())
+		}
+	}
+	return nil
 }
 
 // lineItemsBody builds expense lines, filling in each expense type's default VAT type when vat_type is left out.
@@ -78,17 +105,18 @@ type SupplierRef struct {
 	CreateSupplier bool   `json:"create_supplier,omitempty" jsonschema:"With supplier_name: create the supplier if it doesn't exist yet (default false)"`
 }
 
-// resolve turns supplier_id or supplier_name into a supplier reference, optionally creating the supplier.
-func (s SupplierRef) resolve(ctx context.Context, cl *crunch.Client, expenseType string) (Obj, error) {
+// resolve turns supplier_id or supplier_name into a supplier reference, optionally creating
+// the supplier; created reports whether it did.
+func (s SupplierRef) resolve(ctx context.Context, cl *crunch.Client, expenseType string) (supplier Obj, created bool, err error) {
 	if s.SupplierID != nil {
-		return ref(s.SupplierID), nil
+		return ref(s.SupplierID), false, nil
 	}
 	if s.SupplierName == "" {
-		return nil, errors.New("give supplier_id or supplier_name")
+		return nil, false, errors.New("give supplier_id or supplier_name")
 	}
 	found, err := findSuppliersByName(ctx, cl, s.SupplierName)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var matches []Obj
 	for _, m := range found {
@@ -98,31 +126,41 @@ func (s SupplierRef) resolve(ctx context.Context, cl *crunch.Client, expenseType
 	}
 	switch {
 	case len(matches) == 1:
-		return Obj{"id": matches[0]["id"]}, nil
+		return Obj{"id": matches[0]["id"]}, false, nil
 	case len(matches) > 1:
 		var ids []string
 		for _, m := range matches {
 			ids = append(ids, crunch.Str(m, "id"))
 		}
-		return nil, fmt.Errorf("several suppliers are called %q (IDs %s); pass supplier_id instead", s.SupplierName, strings.Join(ids, ", "))
+		return nil, false, fmt.Errorf("several suppliers are called %q (IDs %s); pass supplier_id instead", s.SupplierName, strings.Join(ids, ", "))
 	case !s.CreateSupplier:
-		return nil, fmt.Errorf("no supplier called exactly %q. Check crunch_list_suppliers (search), or pass create_supplier=true to create it", s.SupplierName)
+		return nil, false, fmt.Errorf("no supplier called exactly %q. Check crunch_list_suppliers (search), or pass create_supplier=true to create it", s.SupplierName)
 	}
 	body := Obj{"companyName": s.SupplierName}
 	if expenseType != "" {
 		body["expenseType"] = Obj{"expenseTypeName": expenseType}
 	}
-	var created Obj
-	if err := cl.Post(ctx, "/expenses/suppliers", nil, body, &created); err != nil {
+	var res Obj
+	if err := cl.Post(ctx, "/expenses/suppliers", nil, body, &res); err != nil {
 		var dry *crunch.DryRunError
 		if errors.As(err, &dry) {
 			// A dry run carries on, so the preview shows the expense too; the new
 			// supplier's id isn't known yet.
-			return Obj{"id": nil, "companyName": s.SupplierName}, nil
+			return Obj{"id": nil, "companyName": s.SupplierName}, true, nil
 		}
-		return nil, err
+		return nil, false, err
 	}
-	return Obj{"id": created["id"]}, nil
+	return Obj{"id": res["id"]}, true, nil
+}
+
+// leftBehind adds to an expense's error that the supplier created for it is still there,
+// so the next try uses it.
+func (s SupplierRef) leftBehind(err error, supplier Obj) error {
+	id := crunch.Str(supplier, "id")
+	if id == "" {
+		return err // a dry run, which created nothing
+	}
+	return fmt.Errorf("%w (the supplier%s (id %s) was created for this expense and is still there: pass its supplier_id if you try again)", err, named(s.SupplierName), id)
 }
 
 // ExpenseInput is shared by one-off and recurring expenses.
@@ -133,21 +171,23 @@ type ExpenseInput struct {
 	Note              string     `json:"note,omitempty" jsonschema:"Internal note"`
 }
 
-func (in ExpenseInput) body(ctx context.Context, cl *crunch.Client, postingDate string) (Obj, error) {
+// body builds the expense; newSupplier reports whether it created the supplier, so call it
+// after everything else that can fail.
+func (in ExpenseInput) body(ctx context.Context, cl *crunch.Client, postingDate string) (body Obj, newSupplier bool, err error) {
 	if len(in.LineItems) == 0 {
-		return nil, errors.New("give at least one line item")
+		return nil, false, errors.New("give at least one line item")
 	}
 	// Lines (and their default VAT types) are checked before the supplier is resolved,
 	// so a bad line doesn't leave behind a supplier created for an expense that fails.
 	lines, err := lineItemsBody(ctx, cl, in.LineItems)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	supplier, err := in.resolve(ctx, cl, in.LineItems[0].ExpenseType)
+	supplier, newSupplier, err := in.resolve(ctx, cl, in.LineItems[0].ExpenseType)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return set(Obj{"supplier": supplier, "expenseLineItems": lines}, "postingDate", postingDate, "supplierReference", in.SupplierReference, "note", in.Note), nil
+	return set(Obj{"supplier": supplier, "expenseLineItems": lines}, "postingDate", postingDate, "supplierReference", in.SupplierReference, "note", in.Note), newSupplier, nil
 }
 
 type listExpensesFilters struct {
@@ -212,6 +252,7 @@ type updateExpenseArgs struct {
 type addExpensePaymentArgs struct {
 	ExpenseID int64 `json:"expense_id" jsonschema:"Expense ID (see crunch_list_expenses)"`
 	Payment
+	DuplicateArg
 }
 
 type removeExpensePaymentArgs struct {
@@ -427,7 +468,14 @@ func registerExpenses(c *Context) {
 		if err := c.checkFields(a.Extra, true); err != nil {
 			return nil, err
 		}
-		body, err := a.body(ctx, cl, a.PostingDate)
+		var files []Obj
+		if len(a.Attachments) > 0 {
+			var err error
+			if files, err = attachmentsBody(ctx, c, a.Attachments, 0); err != nil {
+				return nil, err
+			}
+		}
+		body, newSupplier, err := a.body(ctx, cl, a.PostingDate)
 		if err != nil {
 			return nil, err
 		}
@@ -438,18 +486,20 @@ func registerExpenses(c *Context) {
 			}
 			body["supplierPayments"] = payments
 		}
-		if !a.AllowDuplicate {
+		if files != nil {
+			body["attachments"] = files
+		}
+		if !a.AllowDuplicate && !newSupplier { // a new supplier has no expenses
 			if err := checkDuplicateExpense(ctx, cl, body, a.LineItems); err != nil {
 				return nil, err
 			}
 		}
-		if len(a.Attachments) > 0 {
-			if body["attachments"], err = attachmentsBody(ctx, c, a.Attachments, 0); err != nil {
-				return nil, err
-			}
-		}
+		supplier, _ := body["supplier"].(Obj)
 		var created Obj
 		if err := cl.Post(ctx, "/expenses", nil, merge(body, a.Extra), &created); err != nil {
+			if newSupplier {
+				err = a.leftBehind(err, supplier)
+			}
 			return nil, err
 		}
 		return summarizeExpenseFull(created), nil
@@ -499,11 +549,14 @@ func registerExpenses(c *Context) {
 
 	add(c, Def{
 		Toolset: "expenses", Name: "crunch_add_expense_payment", Title: "Record expense payment",
-		Description: "Record that an expense was paid (fully or partly): date, amount, payment method and the bank account, credit card or director it was paid from. Existing payments are kept.",
+		Description: "Record that an expense was paid (fully or partly): date, amount, payment method and the bank account, credit card or director it was paid from. Existing payments are kept. " + duplicatePaymentHelp,
 		Gate:        Write,
 	}, func(ctx context.Context, a addExpensePaymentArgs) (any, error) {
 		current, err := getExpense(ctx, a.ExpenseID)
 		if err != nil {
+			return nil, err
+		}
+		if err := a.checkPayment(crunch.List(current, "supplierPayments"), a.Date, a.Amount, a.PaymentMethod); err != nil {
 			return nil, err
 		}
 		payments, _ := current["supplierPayments"].([]any)

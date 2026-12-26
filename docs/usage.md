@@ -66,7 +66,7 @@ These show the kind of back-and-forth to expect for a small UK limited company o
 
 Behind the scenes the assistant used `crunch_list_suppliers`, `crunch_list_expense_types`, `crunch_list_vat_types`, `crunch_list_bank_accounts` and `crunch_list_accounting_periods` to find valid values, then `crunch_create_expense`. The `record_receipt` prompt asks for exactly this flow.
 
-Crunch's API has no way to tell a retried request from a new one, so `crunch_create_expense` first looks for an expense from the same supplier on the same date with the same gross amount and supplier reference. If there is one, it refuses and names it, so a repeated call doesn't record the receipt twice. Pass `allow_duplicate: true` when it really is a second, identical purchase.
+Crunch's API has no way to tell a retried request from a new one, so `crunch_create_expense` first looks for an expense from the same supplier on the same date with the same gross amount and supplier reference. If there is one, it refuses and names it, so a repeated call doesn't record the receipt twice. Pass `allow_duplicate: true` when it really is a second, identical purchase. `crunch_add_invoice_payment` and `crunch_add_expense_payment` do the same for a payment with the same date, amount and payment method as one that's already recorded.
 
 ### Chasing overdue invoices
 
@@ -186,7 +186,7 @@ Amounts are in pounds and can be given as numbers (`120`) or decimal strings (`"
 
 Payments and attachments have their own tools, which also keep what's already there: `crunch_add_expense_payment`, `crunch_add_invoice_payment`, `crunch_add_expense_attachment` and `crunch_add_invoice_attachment`.
 
-Some arguments replace a whole list: `line_items` on an expense and `items` on an invoice replace all existing lines, and a new `billing_address` replaces the whole address. For fields without their own argument, `changes` (on updates) and `extra` (on creates) take Crunch's own field names and are merged in last. Without `CRUNCH_ALLOW_DELETES`, an update whose `changes` would drop an existing payment or attachment is refused (for the payments of an invoice or expense, with it too), and without `CRUNCH_ALLOW_EMAIL`, so is anything that turns on payment reminders.
+Some arguments replace a whole list: `line_items` on an expense and `items` on an invoice replace all existing lines, and a new `billing_address` replaces the whole address. For fields without their own argument, `changes` (on updates) and `extra` (on creates) take Crunch's own field names and are merged in last. Without `CRUNCH_ALLOW_DELETES`, an update whose `changes` would drop or change an existing payment or attachment is refused (for the payments of an invoice or expense, with it too), and without `CRUNCH_ALLOW_EMAIL`, so is anything that turns on payment reminders.
 
 ### Invoice amounts
 
@@ -197,7 +197,7 @@ Crunch only sets an invoice's due date (from its payment terms) and the VAT due 
 ### Issuing and emailing invoices
 
 - `crunch_create_invoice` creates a **draft**. Drafts can be changed or deleted freely.
-- `crunch_issue_invoice` gives it an invoice number and posts it to your accounts. **This is final**: corrections afterwards need a credit note in Crunch. It's marked destructive for that reason. Issuing doesn't email anyone.
+- `crunch_issue_invoice` gives it an invoice number and posts it to your accounts. **This is final**: corrections afterwards need a credit note in Crunch. It's marked destructive for that reason. Issuing doesn't email anyone itself, but if payment reminders are already on for the invoice, Crunch may email the customer: the question says so, and so does `send_reminders` in `crunch_get_invoice`.
 - `crunch_email_invoice` sends the invoice to the customer from Crunch, as a real email. It only exists with `CRUNCH_ALLOW_EMAIL=true`, and the model is told to show you the recipients, subject and message first. It's marked *open-world* because it reaches outside your Crunch account.
 - Payment reminders (`send_reminders: true` on `crunch_create_invoice` or `crunch_update_invoice`) are emails to the customer too, so turning them on also needs `CRUNCH_ALLOW_EMAIL=true`. Turning them off doesn't.
 
@@ -226,8 +226,10 @@ Files can be up to 10 MB each, and an invoice can have up to five. Crunch needs 
 ## Lists, paging and raw objects
 
 - **Compact by default.** List tools return trimmed summaries with the useful fields: names, dates, amounts, status and outstanding balances. Get tools return the full record.
-- **Paging.** Expenses, invoices, recurring expenses and bank account payments are paged by Crunch. List tools fetch one page of 50 by default (`page`, `page_size` up to 200 and `sort` change that). `all: true` fetches every page, up to `limit` results (default 1000, at most 10,000), and says when it stopped early. With `search`, `limit` counts matches, so `all: true` fetches at least 1000 results and searches those.
-- **Narrowing.** Every list tool returns `{total, returned, items}` and takes `search` (a case-insensitive match on any value in an item), `fields` (keep only these fields, with dot paths such as `supplier.companyName` for the nested fields of `raw: true` objects) and `limit`. On paged lists they apply to what was fetched: one page, or every page with `all: true`. With `search`, `total` counts the matches and `searched` says how many items were looked at.
+- **Aged reports.** `crunch_get_aged_debtors` and `crunch_get_aged_creditors` work from today's balances, the only ones Crunch gives. With a past `as_of_date` the ages are right for that day, but anything paid since is missing or smaller, and the result says so. It isn't a year-end debtors list.
+- **Currencies.** Amounts are in pounds unless a result has a `currency`. The aged reports and the VAT summary keep any other currency out of the main totals, under `other_currencies`.
+- **Paging.** Expenses, invoices, recurring expenses and bank account payments are paged by Crunch. List tools fetch one page of 50 by default (`page`, `page_size` up to 200 and `sort` change that). `all: true` fetches every page, up to `limit` results (default 1000, at most 10,000), and says when it stopped early. It always starts from the first page, so `page` is ignored; the same goes for filtering invoices by `status`. With `search`, `limit` counts matches, so `all: true` fetches at least 1000 results and searches those.
+- **Narrowing.** Every list tool returns `{total, returned, items}` and takes `search` (a case-insensitive match on any value in an item), `fields` (keep only these fields, with dot paths such as `supplier.companyName` for the nested fields of `raw: true` objects) and `limit`. On paged lists they apply to what was fetched: one page, or every page with `all: true`. When `limit` cuts a page short, there's no `next_page`, because the next page would skip what was cut: use `page_size` to go through results in smaller steps. With `search`, `total` counts the matches and `searched` says how many items were looked at.
 - **Filters** like `from`, `to`, `supplier_id`, `client_id`, `has_attachment` and `status` keep responses small. Totals tools (`crunch_get_expenses_total`, `crunch_get_invoice_totals`) answer *"how much"* without listing anything.
 - **`raw: true`** on many list and get tools returns Crunch's full objects when you need a field the summary leaves out.
 - **IDs, not numbers.** Tools take Crunch's internal invoice ID, not the invoice number printed on it. The assistant finds the ID with `crunch_list_invoices` first.
@@ -247,7 +249,7 @@ Login tokens are never shown by any tool. `crunch_get_auth_status` reports where
 
 `CRUNCH_RAW_ALLOWED_PATHS` limits it to the path prefixes you list, such as `/expenses,/invoices`.
 
-`POST`, `PUT` and `DELETE` requests are only sent to the write endpoints of Crunch's documented public API; anything else is refused. A `POST` that creates a record must not have an `id` in its body. Without `CRUNCH_ALLOW_EMAIL`, it also refuses email and reminder endpoints and request bodies that turn on `sendReminders`. Without `CRUNCH_ALLOW_DELETES`, a `PUT` to an invoice, expense or recurring expense must send back all of its existing payments and attachments (the tool fetches the record to check). The path must be a plain, canonical API path: query parameters go in `query`, segments may only contain letters, digits, `-` and `_`, and a segment starting with a digit must be a plain number such as `123`.
+`POST`, `PUT` and `DELETE` requests are only sent to the write endpoints of Crunch's documented public API; anything else is refused. A `POST` that creates a record must not have an `id` in its body. Without `CRUNCH_ALLOW_EMAIL`, it also refuses email and reminder endpoints and request bodies that turn on `sendReminders`. Without `CRUNCH_ALLOW_DELETES`, a `PUT` to an invoice, expense or recurring expense must send back all of its existing payments and attachments, unchanged (the tool fetches the record to check). The path must be a plain, canonical API path: query parameters go in `query`, segments may only contain letters, digits, `-` and `_`, and a segment starting with a digit must be a plain number such as `123`.
 
 ## Tips for good results
 

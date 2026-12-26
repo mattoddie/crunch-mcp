@@ -191,12 +191,17 @@ func SummarizeExpense(e Obj) Obj {
 	})
 }
 
+// Currency is a record's currency as Crunch names it, or "" for sterling, which amounts
+// are in unless something says otherwise.
+func Currency(o any) string {
+	if c := Str(o, "currency"); c != "POUND_STERLING" && c != "GBP" {
+		return c
+	}
+	return ""
+}
+
 // SummarizeInvoiceState is the list view of an invoice.
 func SummarizeInvoiceState(i Obj) Obj {
-	currency := Str(i, "currency")
-	if currency == "POUND_STERLING" {
-		currency = ""
-	}
 	return Compact(Obj{
 		"id":          ID(i, "id"),
 		"number":      Str(i, "invoiceNumber"),
@@ -211,7 +216,7 @@ func SummarizeInvoiceState(i Obj) Obj {
 		"gross":       Money(i, "grossAmount"),
 		"outstanding": Money(i, "outstandingBalance"),
 		"credits":     nonZero(Money(i, "totalCreditsAmount")),
-		"currency":    currency,
+		"currency":    Currency(i),
 		"deletable":   Bool(i, "deletable"),
 	})
 }
