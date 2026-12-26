@@ -6,6 +6,10 @@ For crunch-mcp, the "public API" is the set of tool names, their arguments, the 
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-26
+
+This release protects existing payments and attachments, refuses duplicate payments, and corrects reports and paging. It has **breaking changes**: see Changed below. crunch-mcp still has 74 tools (40 read, 24 write, 9 delete and 1 email) and 6 prompts.
+
 ### Changed
 
 - **Breaking:** with `CRUNCH_ALLOW_DELETES=false`, updates (`changes` and raw `PUT` requests) must send existing payments and attachments back unchanged. Before, only their IDs were checked, so an update could still set a payment to zero or replace an attachment with an empty file. This includes a recurring expense's payment template.
@@ -258,7 +262,8 @@ First release. It hasn't yet been tested against a live Crunch account, so expec
 - Multi-arch distroless Docker image (`linux/amd64`, `linux/arm64`) published to GHCR on each release, with SBOM and provenance attestation.
 - Documentation, including a tool reference generated from the code.
 
-[Unreleased]: https://github.com/mattoddie/crunch-mcp/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/mattoddie/crunch-mcp/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/mattoddie/crunch-mcp/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/mattoddie/crunch-mcp/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/mattoddie/crunch-mcp/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/mattoddie/crunch-mcp/compare/v0.7.2...v0.8.0
